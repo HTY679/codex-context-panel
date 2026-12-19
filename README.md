@@ -1,5 +1,7 @@
 # Codex Context Panel
 
+**简体中文** · [English](README.en.md)
+
 在 Windows 和 macOS 版 Codex 的右侧「摘要」里查看当前对话的上下文用量。展开后可以按 token 数找出占用最多的文件和工具，回顾任务、决策和已完成的工作。
 
 | 系统 | 独立安装包 | 使用方法 |
