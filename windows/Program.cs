@@ -12,8 +12,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Codex Context Panel")]
 [assembly: AssemblyDescription("在 Codex 摘要中查看本地会话的上下文用量")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace ContextPanel
 {
@@ -24,7 +24,7 @@ namespace ContextPanel
         static readonly string Id = @"Local\" + Name + "-" + WindowsIdentity.GetCurrent().User.Value;
         static readonly string Source = Assembly.GetExecutingAssembly().Location;
         static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name);
-        static readonly string Version = "1.2.0-" + Digest();
+        static readonly string Version = "1.3.0-" + Digest();
         static readonly string Folder = Path.Combine(Root, Version);
         static readonly string Installed = Path.Combine(Folder, Name+".exe");
         internal static readonly string Payload = Path.Combine(Folder,"payload");

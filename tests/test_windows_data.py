@@ -104,7 +104,7 @@ class WindowsDataTests(unittest.TestCase):
         title = TITLE + (' - Codex' if os.name == 'nt' else ' — Codex')
         key = base64.b64encode(title.encode()).decode()
         requests = [f'stats {key}', f'stats {key}', f'details {key}', 'hide', f'details {key}']
-        proc = subprocess.run([sys.executable, '-I', '-B', '-X', 'utf8', str(ROOT/'summary.py'), 'feed'],
+        proc = subprocess.run([os.environ.get('PANEL_TEST_PYTHON', sys.executable), '-I', '-B', '-X', 'utf8', str(ROOT/'summary.py'), 'feed'],
                               input=('\n'.join(requests)+'\n').encode(), capture_output=True, timeout=25,
                               env=dict(os.environ, CODEX_HOME=str(self.home)))
         self.assertEqual(proc.returncode, 0, proc.stderr)

@@ -9,9 +9,33 @@ import json
 from pathlib import Path
 import re
 import shlex
+import struct
 import sys
 
 from detail_counts import DetailCounts, rank_details
+
+
+def _mergeable_ranks(vendor):
+    """Read the release vocabulary, or the original text table in a source checkout."""
+    packed = vendor / 'o200k_base.bin'
+    if not packed.is_file():
+        raw = (vendor / 'o200k_base.tiktoken').read_bytes()
+        if hashlib.sha256(raw).hexdigest() != '446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d':
+            raise ValueError('Unexpected o200k_base source')
+        return {base64.b64decode(key): int(n) for key, n in (line.split() for line in raw.splitlines())}
+
+    data = packed.read_bytes()
+    if hashlib.sha256(data).hexdigest() != 'ef7abaae95ab35f158c131c787f2c643b19e74ffa90a34279a8b6c6846ccfff3':
+        raise ValueError('Unexpected packed vocabulary')
+    tokens = [bytes([b]) for b in data[:256]]
+    # Reverse scripts/pack_vocab.py, padding each 24-bit reference to 32 bits.
+    count = (len(data) - 256) // 3
+    refs = bytearray(count * 4)
+    for i in range(3):
+        refs[i::4] = data[256 + i * count:256 + (i + 1) * count]
+    for left, right in struct.iter_unpack('<II', refs):
+        tokens.append(tokens[left] + tokens[right])
+    return {token: rank for rank, token in enumerate(tokens)}
 
 
 @lru_cache(maxsize=1)
@@ -21,10 +45,7 @@ def local_counter():
     sys.path.insert(0, str(vendor))
     try:
         from tiktoken import Encoding
-        raw = (vendor / 'o200k_base.tiktoken').read_bytes()
-        if hashlib.sha256(raw).hexdigest() != '446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d':
-            return None
-        ranks = {base64.b64decode(key): int(n) for key, n in (line.split() for line in raw.splitlines())}
+        ranks = _mergeable_ranks(vendor)
         spec = json.loads((vendor / 'o200k_base.json').read_text())
         encoder = Encoding(**spec, mergeable_ranks=ranks)
     except (ImportError, OSError, ValueError, TypeError):

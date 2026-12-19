@@ -2,11 +2,13 @@ name: Windows standalone
 on:
   workflow_dispatch:
   push:
-    branches: [main, codex/windows-standalone]
+    branches: [main, codex/compact-releases]
     paths:
       - 'windows/**'
       - '*.py'
       - 'vendor/o200k_base.*'
+      - 'scripts/runtime_files.py'
+      - 'scripts/pack_vocab.py'
       - 'tests/test_windows_data.py'
       - 'tests/preview/demo.json'
       - '.github/workflows/windows.yml'

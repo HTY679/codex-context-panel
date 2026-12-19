@@ -1,5 +1,6 @@
 """Build and exercise the self-contained x64 executable on a Windows runner."""
 import hashlib
+import io
 import os
 from pathlib import Path
 import shutil
@@ -10,6 +11,10 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'scripts'))
+from pack_vocab import pack
+from runtime_files import WIN_RUNTIME, keep_module
+
 BUILD = ROOT/'build/windows'
 DIST = ROOT/'dist'
 EXE = DIST/'Codex-Context-Panel-Windows-x64.exe'
@@ -38,15 +43,22 @@ def payload():
             raise ValueError(name)
         z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
     with zipfile.ZipFile(output,'w') as z, dependency('embed.zip',PYTHON) as python, dependency('token.whl',WHEEL) as wheel:
-        for name in python.namelist():
-            if name not in ('pythonw.exe','python.cat') and not name.endswith('/'):
-                put('runtime/'+name,python.read(name))
+        for name in sorted(WIN_RUNTIME):
+            put('runtime/'+name, python.read(name))
+        # Repack the official bytecode without requiring the builder to run Python 3.14.
+        reduced = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(python.read('python314.zip'))) as full, zipfile.ZipFile(reduced,'w') as lib:
+            for name in sorted(full.namelist()):
+                if keep_module(name, windows=True):
+                    lib.writestr(zipfile.ZipInfo(name), full.read(name), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+        put('runtime/python314.zip', reduced.getvalue())
         for name in wheel.namelist():
             if not name.endswith(('/', '/RECORD')):
                 put('vendor/'+name,wheel.read(name))
-        for name in (*MODULES, 'vendor/o200k_base.json', 'vendor/o200k_base.tiktoken'):
+        put('vendor/o200k_base.bin', pack((ROOT/'vendor/o200k_base.tiktoken').read_bytes()))
+        for name in (*MODULES, 'vendor/o200k_base.json'):
             put(name,(ROOT/name).read_bytes())
-        put('runtime/SOURCES.txt',('Embedded CPython 3.14.11 and tiktoken 0.12.0\n'+PYTHON[0]+'\n'+WHEEL[0]+'\n').encode())
+        put('runtime/SOURCES.txt',('Embedded CPython 3.14.11 (selected library modules) and tiktoken 0.12.0\n'+PYTHON[0]+'\n'+WHEEL[0]+'\n').encode())
         put('demo.json',(ROOT/'tests/preview/demo.json').read_bytes())
     return output
 
@@ -76,13 +88,20 @@ def verify():
         result.check_returncode()
         scripts = root/'payload'
         env['PANEL_TEST_ROOT'] = str(scripts)
-        subprocess.run([scripts/'runtime/python.exe','-I','-B','-X','utf8',ROOT/'tests/test_windows_data.py'],
+        # Keep unittest, mock and their dependencies in the test runner only. Every
+        # end-to-end request below still runs in the extracted, reduced interpreter.
+        with dependency('embed.zip', PYTHON) as full:
+            full.extractall(root/'test-runtime')
+        env['PANEL_TEST_PYTHON'] = str(scripts/'runtime/python.exe')
+        subprocess.run([root/'test-runtime/python.exe','-I','-B','-X','utf8',ROOT/'tests/test_windows_data.py'],
                        env=env,cwd=root,check=True,timeout=60)
         for image in root.glob('preview*.png'):
             shutil.copyfile(image, DIST/image.name)
     digest = hashlib.sha256(EXE.read_bytes()).hexdigest()
     EXE.with_suffix('.exe.sha256').write_bytes((digest+'  '+EXE.name+'\n').encode('ascii'))
     print(EXE.name,EXE.stat().st_size,digest)
+    if EXE.stat().st_size > 8_500_000:
+        raise ValueError('Windows download exceeds the release size budget')
 
 
 if __name__ == '__main__':
