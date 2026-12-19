@@ -8,9 +8,9 @@ main() {
         echo '请在 Apple Silicon Mac 的原生终端中使用当前用户安装，不要加 sudo。' >&2
         return 1
     fi
-    local tag=v1.1.0
+    local tag=v1.3.0
     local asset=Codex-Context-Panel-macOS-arm64.zip
-    local expected=9fa41e9446d29628259ba7eb8d7bfee25c11312a233ea32fdf3cdd1b4a66fe83
+    local expected=fab630192a68f7a137111a70e3f49cfc76242b519d750e1d107388587ec306c3
     local url="https://github.com/HTY679/codex-context-panel/releases/download/$tag/$asset"
     work=$(mktemp -d -t context-panel-install)
     trap '/bin/rm -rf -- "$work"' EXIT
