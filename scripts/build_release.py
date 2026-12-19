@@ -76,6 +76,9 @@ def copy_python(tree, base):
             write(lib/relative,module.read_bytes())
     write(base/'licenses/LICENSE.cpython.txt',(tree/'LICENSE').read_bytes())
     write(base/'licenses/LICENSE.expat.txt',(tree/'Modules/expat/COPYING').read_bytes())
+    write(base/'licenses/PYTHON-NOTICES.rst',(tree/'Doc/license.rst').read_bytes())
+    notice = (tree/'Modules/_hacl/Hacl_Hash_SHA2.c').read_bytes().split(b'*/',1)[0]
+    write(base/'licenses/LICENSE.hacl.txt',notice+b'*/\n')
     (base/'licenses/DISTRIBUTION.txt').write_text(
         'CPython 3.13.18, arm64 macOS. Built from the official source with -Os.\n'
         'Redistributed with selected library modules, using system SQLite.\n'

@@ -95,6 +95,8 @@ def exercise(resources):
     assert agent.APP.is_dir() and agent.PROMPT.is_file()
     assert not list(scripts.rglob('*cpython-39*'))
     assert not list(scripts.rglob('*.pyc'))
+    assert (scripts/'vendor/o200k_base.bin').is_file()
+    assert not (scripts/'vendor/o200k_base.tiktoken').exists()
     assert b'/usr/bin/python3' not in agent.BIN.read_bytes()
     assert b'runtime/bin/python3.13' in agent.BIN.read_bytes()
     assert subprocess.check_output([scripts/'panelctl','status'],text=True).strip() == '{}'
