@@ -6,10 +6,11 @@ import os
 import re
 import shlex
 import sqlite3
+import stat
 from collections import OrderedDict, deque
 from contextlib import closing
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from threading import Lock
 from urllib.parse import unquote
 
@@ -29,6 +30,50 @@ _PANEL = re.compile(
 _SENSITIVE_FILE = re.compile(
     r'(?i)(?:^|/)(?:\.env(?:\..*)?|\.ssh|\.aws|auth\.json|credentials[^/]*|id_rsa|.*\.(?:key|pem))($|/)'
 )
+
+
+def _windows_path(value):
+    """Normalize local drive paths before any filesystem call. Never probe a UNC host."""
+    value = os.fspath(value).replace('\\', '/')
+    if value.startswith('file:///'):
+        value = unquote(value[8:]).replace('\\', '/')
+    if value.startswith('//?/'):
+        value = value[4:]
+    if not re.fullmatch(r'[a-zA-Z]:/[^:\0\r\n]*', value):
+        raise ValueError('Not a local drive path')
+    return PureWindowsPath(value)
+
+
+def local_path(value):
+    """Reject network drives, device paths and reparse points in Windows metadata."""
+    if os.name != 'nt':
+        return Path(value)
+    import ctypes
+    path = Path(_windows_path(value))
+    if os.path.isreserved(path) or ctypes.windll.kernel32.GetDriveTypeW(path.anchor) not in (2, 3, 6):
+        raise ValueError('Local filesystem required')
+    path = Path(os.path.normpath(path))
+    for item in (*reversed(path.parents), path):
+        try:
+            attrs = item.lstat().st_file_attributes
+        except FileNotFoundError:
+            break
+        if attrs & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError('Unexpected Windows reparse point')
+    return path
+
+
+def rollout_paths(root, thread):
+    if os.name != 'nt':
+        yield from root.glob('*/*/*/rollout-*-' + thread + '.jsonl')
+        return
+    # Do not let a fallback glob descend into redirected Windows folders.
+    dirs = [local_path(root)]
+    for pattern in ('[0-9]'*4, '[0-9]'*2, '[0-9]'*2):
+        dirs = [local_path(sub) for folder in dirs for sub in folder.glob(pattern)]
+    for folder in dirs:
+        for path in folder.glob('rollout-*-' + thread + '.jsonl'):
+            yield local_path(path)
 
 
 def _text(value, limit=180):
@@ -57,11 +102,14 @@ def _content(item):
 def _file(path):
     if isinstance(path, str) and path.startswith("file:///"):
         path = unquote(path[7:])
+    if isinstance(path, str):
+        path = path.replace('\\', '/')
     if not isinstance(path, str) or not path or len(path) > 1024 or _SENSITIVE_FILE.search(path):
         return ''
     if _SECRETS.search(path) or any(c in path for c in '\r\n\0'):
         return ''
     # Retain a parent directory to distinguish frequently repeated names such as SKILL.md.
+    path = re.sub(r'^/?(?:[a-zA-Z]:/)?Users/[^/]+/', '', path, flags=re.I)
     return '/'.join(Path(path.lstrip('/')).parts[-2:])[-120:]
 
 
@@ -75,6 +123,12 @@ def _simple_reads(command, cwd):
     Only accept literal paths to existing files. Never execute shell syntax or
     read file contents. Skip programs embedded in here-documents.
     """
+    if os.name == 'nt':
+        # Never stat a command argument from a Windows rollout (could be a UNC path).
+        from attribution import command_paths
+        for path in command_paths(dict(command=command, cwd=cwd)):
+            yield _file(path)
+        return
     if isinstance(cwd, str) and cwd.startswith("file:///"):
         cwd = unquote(cwd[7:])
     if not isinstance(command, str) or not isinstance(cwd, str) or not Path(cwd).is_absolute():
@@ -477,22 +531,22 @@ class _Log:
 class SessionReader:
     """Bounded, append-only cache for explicitly selected sessions."""
     def __init__(self, codex_home: Path):
-        self.home = Path(codex_home).expanduser().resolve()
+        self.home = local_path(Path(codex_home).expanduser()).resolve()
         self._logs = OrderedDict()
         self._lock = Lock()
 
     def _locate(self, thread_id):
         root = self.home / 'sessions'
-        db = self.home / 'state_5.sqlite'
+        db = local_path(self.home / 'state_5.sqlite')
         if db.is_file():
             try:
                 with closing(sqlite3.connect(db.as_uri() + '?mode=ro', uri=True, timeout=.15)) as conn:
                     row = conn.execute('SELECT rollout_path, model FROM threads WHERE id = ?', (thread_id,)).fetchone()
                 if row and row[0]:
-                    return Path(row[0]), row[1]
+                    return local_path(row[0]), row[1]
             except sqlite3.Error:
                 pass
-        for path in root.glob('*/*/*/rollout-*-' + thread_id + '.jsonl'):
+        for path in rollout_paths(root, thread_id):
             return path, None
         return None, None
 

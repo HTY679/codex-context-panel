@@ -12,6 +12,8 @@ import stat
 import time
 from urllib.parse import unquote, urlsplit
 
+from session_data import local_path, rollout_paths
+
 
 _THREAD = re.compile(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
 _LIMIT = 12
@@ -25,16 +27,16 @@ _HOSTS = {'github.com': 'GitHub', 'ssh.github.com': 'GitHub', 'gitlab.com': 'Git
 def _directory(value):
     if not isinstance(value, str):
         return None
-    if value.startswith('file:///'):
+    if os.name != 'nt' and value.startswith('file:///'):
         value = unquote(urlsplit(value).path)
-    path = Path(value)
+    path = local_path(value)
     if path.is_absolute() and path.is_dir():
         return path.resolve()
     return None
 
 
 def _thread_directory(home, thread):
-    db = home / 'state_5.sqlite'
+    db = local_path(home / 'state_5.sqlite')
     if db.is_file():
         try:
             with closing(sqlite3.connect(db.as_uri()+'?mode=ro', uri=True, timeout=.05)) as conn:
@@ -45,7 +47,7 @@ def _thread_directory(home, thread):
             pass
     # Some older indexes have no cwd. Never infer it from recent activity or a tool's cd.
     sessions = home / 'sessions'
-    for path in sessions.glob('*/*/*/rollout-*-' + thread + '.jsonl'):
+    for path in rollout_paths(sessions, thread):
         if sessions not in path.resolve().parents or not path.is_file():
             continue
         with path.open('rb') as stream:
@@ -68,7 +70,13 @@ def _provider(url):
 
 def _read(path, limit=4096):
     # Never follow a metadata symlink or block on a FIFO in a checked-out project.
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    if os.name == 'nt':
+        path = local_path(path)
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise ValueError('Unsupported Git metadata')
+        fd = os.open(path, os.O_RDONLY | os.O_BINARY)
+    else:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, 'rb') as stream:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
@@ -77,7 +85,7 @@ def _read(path, limit=4096):
 
 
 def _git_dirs(root):
-    marker = root / '.git'
+    marker = local_path(root / '.git')
     if marker.is_symlink():
         raise ValueError('Unexpected Git symlink')
     if marker.is_dir():
@@ -86,11 +94,11 @@ def _git_dirs(root):
     pointer = _read(marker)
     if not pointer.startswith('gitdir: '):
         raise ValueError('Invalid Git pointer')
-    private = (root / pointer.removeprefix('gitdir: ')).resolve()
-    if not (private / 'commondir').exists():
+    private = local_path(root / pointer.removeprefix('gitdir: ')).resolve()
+    if not local_path(private / 'commondir').exists():
         return private, private  # Submodule or separate Git directory.
-    common = (private / _read(private / 'commondir')).resolve()
-    if (private / _read(private / 'gitdir')).resolve() != marker:
+    common = local_path(private / _read(private / 'commondir')).resolve()
+    if local_path(private / _read(private / 'gitdir')).resolve() != marker:
         raise ValueError('Unrelated worktree')
     return private, common
 
@@ -122,7 +130,7 @@ def _valid_name(name):
 
 def _refs(common, deadline):
     refs = set()
-    packed = common / 'packed-refs'
+    packed = local_path(common / 'packed-refs')
     if packed.exists():
         for line in _read(packed, 8 * 1024 * 1024).splitlines():
             if time.monotonic() > deadline:
@@ -132,12 +140,12 @@ def _refs(common, deadline):
                     and _valid_name(ref)):
                 refs.add(ref)
     # Loose refs supersede packed refs. Omit symbolic aliases such as origin/HEAD.
-    base = common / 'refs'
+    base = local_path(common / 'refs')
     if base.is_symlink():
         raise ValueError('Unexpected refs symlink')
     pending = [base / 'heads', base / 'remotes']
     while pending:
-        folder = pending.pop()
+        folder = local_path(pending.pop())
         if folder.is_symlink() or not folder.is_dir():
             continue
         with os.scandir(folder) as entries:
@@ -145,6 +153,8 @@ def _refs(common, deadline):
                 if time.monotonic() > deadline:
                     raise TimeoutError
                 if not _valid_name(item.name):
+                    continue
+                if os.name == 'nt' and item.stat(follow_symlinks=False).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
                     continue
                 if item.is_dir(follow_symlinks=False):
                     pending.append(Path(item.path))
@@ -161,7 +171,7 @@ def _repository(cwd):
     # Reading the standard files backend avoids launching the macOS Git shim, which
     # prompts to install developer tools on a fresh Mac. Never invoke a Git transport.
     deadline = time.monotonic()+.4
-    root = next((p for p in (cwd, *cwd.parents) if (p / '.git').exists()), None)
+    root = next((p for p in (cwd, *cwd.parents) if local_path(p / '.git').exists()), None)
     if not root or root == root.parent or (root != cwd and root == Path.home().resolve()):
         return None
     private, common = _git_dirs(root)
@@ -201,7 +211,7 @@ def _repository(cwd):
 class BranchReader:
     """Short per-thread cache including misses, for use on the private UI feed."""
     def __init__(self, home: Path):
-        self.home = Path(home).expanduser().resolve()
+        self.home = local_path(Path(home).expanduser()).resolve()
         self._thread = self._data = None
         self._until = 0
 

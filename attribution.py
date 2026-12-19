@@ -14,6 +14,12 @@ def _path(value, cwd=''):
         raise ValueError
     if value.startswith('file:///'):
         value = unquote(value[7:])
+    # Canonicalize recorded drive paths lexically. Do not prepend a cwd to an
+    # already absolute Windows argument or let shlex consume its backslashes.
+    if re.match(r'^/?[A-Za-z]:[\\/]', value):
+        value, cwd = value.lstrip('/').replace('\\', '/'), ''
+    elif re.match(r'^[A-Za-z]:/', cwd):
+        value = value.replace('\\', '/')
     if '://' in value or any(c in value for c in '\0\r\n') or re.match(r'~[^/]', value):
         raise ValueError
     if value == '~' or value.startswith('~/'):
@@ -113,6 +119,23 @@ def _stages(command):
 
 
 def _parse(command, cwd):
+    # Only a complete, literal PowerShell read. Reject expansions, wildcards,
+    # redirections and pipelines rather than attributing mixed output to a file.
+    if isinstance(command, list) and len(command) >= 3 and all(isinstance(c, str) for c in command):
+        shell = command[0].replace('\\', '/').split('/')[-1].lower().removesuffix('.exe')
+        if (shell in ('powershell', 'pwsh') and command[-2].lower() in ('-command', '-c') and
+                all(v.lower() in ('-noprofile', '-noninteractive', '-nologo') for v in command[1:-2])):
+            command = command[-1]
+    if isinstance(command, str) and re.match(r'(?i)^\s*get-content\s+', command):
+        if len(command) > 12000 or re.search(r'[\x60$&;|<>*?#\[\]{},()\r\n]', command):
+            raise ValueError
+        match = re.fullmatch(
+            r'''(?i)\s*get-content\s+(?:-raw\s+)?(?:-(?:literal)?path\s+)?'''
+            r'''(?:"([^"]+)"|'([^']+)'|([^\s'"\-][^\s'"]*))'''
+            r'''(?:\s+-(?:raw|(?:totalcount|first|tail|last)\s+\d+|encoding\s+[\w-]+))*\s*''', command)
+        if not match:
+            raise ValueError
+        return [_path(next(v for v in match.groups() if v), cwd)], cwd
     paths = []
     previous_read = False
     for stage, piped in _stages(command):

@@ -1,9 +1,8 @@
-"""Local controller + private stdio feed for the macOS Summary attachment."""
+"""Cross-platform private stdio feed and the native macOS panel controller."""
 from __future__ import annotations
 
 import base64
 import contextlib
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -14,19 +13,24 @@ import sys
 import time
 import uuid
 
+WINDOWS = sys.platform == 'win32'
+if not WINDOWS:
+    import fcntl
+
 BASE = Path(__file__).resolve().parent
-HOME = Path(os.environ.get("CODEX_HOME", "~/.codex")).expanduser().resolve()
-CACHE = HOME / "cache" / "context-panel"
 ROUTE = re.compile(r"/local/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/?")
 sys.path.insert(0, str(BASE))
-from session_data import SessionReader
+from session_data import SessionReader, local_path
 from git_branches import BranchReader
+
+HOME = local_path(Path(os.environ.get("CODEX_HOME", "~/.codex")).expanduser()).resolve()
+CACHE = HOME / "cache" / "context-panel"
 
 
 def active_id(home):
     # Deliberately do not guess from thread recency. No other chat is a fallback.
     try:
-        db_path = home / ".codex-global-state.sqlite"
+        db_path = local_path(home / ".codex-global-state.sqlite")
         with contextlib.closing(sqlite3.connect(db_path.as_uri()+"?mode=ro",uri=True,timeout=.04)) as db:
             rows = db.execute("SELECT value FROM settings WHERE key='desktop-last-route-v1' LIMIT 2").fetchall()
         if len(rows) != 1:
@@ -34,8 +38,25 @@ def active_id(home):
         route = json.loads(rows[0][0]).get("route","")
         result = ROUTE.fullmatch(route)
         return result[1] if result else None
-    except (sqlite3.Error,ValueError,TypeError,AttributeError):
+    except (OSError,sqlite3.Error,ValueError,TypeError,AttributeError):
         return None
+
+
+def _windows_title(db, thread, title):
+    # An Electron window may have a product suffix. Never fall back to a generic
+    # app caption, a substring, the newest thread, or a non-unique conversation.
+    title = title.strip()
+    bare = re.sub(r' (?:-|—) (?:Codex|ChatGPT)$', '', title)
+    if bare.casefold() in ('', 'codex', 'chatgpt', 'new thread', 'new chat', '新对话', '新聊天'):
+        return False
+    columns = {row[1] for row in db.execute('PRAGMA table_info(threads)')}
+    fields = [key for key in ('name', 'title') if key in columns]
+    if not fields:
+        return False
+    condition = ' OR '.join('trim('+key+') IN (?, ?)' for key in fields)
+    matches = db.execute('SELECT id FROM threads WHERE '+condition+' LIMIT 2',
+                         (title, bare) * len(fields)).fetchall()
+    return matches == [(thread,)]
 
 
 def matches_window(home, thread, title):
@@ -43,14 +64,16 @@ def matches_window(home, thread, title):
     if not title:
         return False
     try:
-        db_path = home / "state_5.sqlite"
+        db_path = local_path(home / "state_5.sqlite")
         with contextlib.closing(sqlite3.connect(db_path.as_uri()+"?mode=ro",uri=True,timeout=.05)) as db:
+            if WINDOWS:
+                return _windows_title(db, thread, title)
             row = db.execute("SELECT name, title FROM threads WHERE id=?",(thread,)).fetchone()
         if not row:
             return False
         names = [n.strip() for n in row if n and n.strip()]
         return any(title.strip() in (name, name + " — ChatGPT", name + " — Codex") for name in names)
-    except (sqlite3.Error,ValueError,TypeError,AttributeError):
+    except (OSError,sqlite3.Error,ValueError,TypeError,AttributeError):
         return False
 
 
@@ -78,7 +101,7 @@ class Feed:
             data = self.reader.snapshot(current, breakdown=expanded)
             if expanded:
                 data["git"] = self.branches.snapshot(current)
-            if current != active_id(self.home):
+            if current != active_id(self.home) or (WINDOWS and not matches_window(self.home, current, title)):
                 return {}
             self.data, self.at = data, time.monotonic()
         if not any(self.data.get(k) for k in ("model","capacity","updated")):
@@ -108,7 +131,7 @@ def feed():
                 kind, _, encoded = request.rstrip().partition(" ")
                 title = base64.b64decode(encoded,validate=True).decode()
                 out = source.reply(kind=="details",title)
-            print(json.dumps(out,ensure_ascii=False), flush=True)
+            print(json.dumps(out,ensure_ascii=WINDOWS), flush=True)
         except BrokenPipeError:
             return
         except Exception:
@@ -123,6 +146,8 @@ def load(path):
 
 
 def status():
+    if WINDOWS:
+        return {}  # os.kill(pid, 0) does not perform a liveness probe on Windows.
     data = load(CACHE/"summary-state.json")
     if not data or time.time()-data.get("ts",0)>6:
         return {}
@@ -196,6 +221,8 @@ if __name__ == "__main__":
     action = sys.argv[1] if len(sys.argv)>1 else "start"
     if action == "feed":
         feed()
+    elif WINDOWS:
+        raise SystemExit("请通过 Windows 版上下文面板管理启动和退出。")
     elif action == "restart" and "--via-agent" in sys.argv:
         import autostart
         if not autostart.state().get("trusted"):
