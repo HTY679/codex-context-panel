@@ -17,7 +17,7 @@ COMMON = frozenset("""
 """.split())
 MAC_INSTALL = frozenset('plistlib random shutil tempfile zipfile'.split())
 PACKAGES = {'concurrent', 'concurrent/futures', 'importlib', 'urllib'}
-SPECIAL = {'importlib/metadata/__init__', 'concurrent/futures/_base', 'concurrent/futures/thread',
+SPECIAL = {'concurrent/futures/_base', 'concurrent/futures/thread',
            'urllib/__init__', 'urllib/parse'}
 MAC_EXTENSIONS = frozenset("""
     _bisect _blake2 _contextvars _datetime _heapq _json _md5 _opcode _posixsubprocess
@@ -46,5 +46,6 @@ def keep_module(name: str, windows: bool) -> bool:
     if p.parent.as_posix() in PACKAGES:
         return p.stem == '__init__' or package == 'importlib'
     if windows:
-        return package == 'ctypes'
+        # CPython 3.14: traceback imports codeop, ctypes imports sysconfig.
+        return package in ('ctypes', 'codeop', 'sysconfig')
     return package in MAC_INSTALL or module in ('xml/__init__','xml/parsers/__init__','xml/parsers/expat')

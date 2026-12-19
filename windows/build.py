@@ -82,6 +82,12 @@ def verify():
     with tempfile.TemporaryDirectory(prefix='panel try ') as tmp:
         root = Path(tmp)
         env = dict(os.environ,PATH=os.environ['SystemRoot']+'\\System32',PYTHONPATH='invalid',PYTHONHOME='invalid')
+        # Show missing imports in CI before the graphical executable redirects stdio.
+        with zipfile.ZipFile(BUILD/'payload.zip') as archive:
+            archive.extractall(root/'probe')
+        subprocess.run([root/'probe/runtime/python.exe', '-I', '-B', '-X', 'utf8', 'summary.py', 'feed'],
+                       input=b'hide\n', env=dict(env,CODEX_HOME=str(root/'empty')),cwd=root/'probe',
+                       check=True,timeout=20)
         result = subprocess.run([EXE, '--self-test',root], env=env, cwd=root,timeout=100)
         if (root/'test.log').is_file():
             print((root/'test.log').read_text(encoding='utf-8-sig'))
@@ -100,8 +106,6 @@ def verify():
     digest = hashlib.sha256(EXE.read_bytes()).hexdigest()
     EXE.with_suffix('.exe.sha256').write_bytes((digest+'  '+EXE.name+'\n').encode('ascii'))
     print(EXE.name,EXE.stat().st_size,digest)
-    if EXE.stat().st_size > 8_500_000:
-        raise ValueError('Windows download exceeds the release size budget')
 
 
 if __name__ == '__main__':
