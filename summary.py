@@ -170,8 +170,10 @@ def run(action):
             raise SystemExit("请先运行 install.py 编译摘要视图")
         token = uuid.uuid4().hex
         (CACHE/"summary-lease").write_text(token)
-        # The bundled native tokenizer targets the Apple Python supplied with swiftc.
-        proc = subprocess.Popen([str(binary),str(CACHE),token,"/usr/bin/python3",str(BASE/"summary.py")],
+        # Keep the data feed on the same Python ABI as the invoking controller.
+        runtime = BASE / "runtime" / "bin" / "python3.13"
+        python = str(runtime) if (BASE/"runtime").is_dir() else sys.executable
+        proc = subprocess.Popen([str(binary),str(CACHE),token,python,str(BASE/"summary.py")],
              stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
              start_new_session=True,close_fds=True,env={**{k:os.environ[k] for k in
              ("HOME","PATH","USER","TMPDIR","LANG","LOGNAME","__CF_USER_TEXT_ENCODING") if k in os.environ},

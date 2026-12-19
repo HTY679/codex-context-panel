@@ -1,0 +1,11 @@
+#!/bin/sh
+# Manage the installed copy using its own interpreter.
+set -eu
+base="$HOME/.codex/skills/context-panel/scripts"
+case "${1:-}" in
+  start|stop|status|restart) tool=summary.py ;;
+  agent) shift; tool=autostart.py ;;
+  *) echo 'Usage: panelctl start|stop|status|restart [--via-agent] | agent status|enable|disable|authorize' >&2; exit 2 ;;
+esac
+unset CODEX_HOME PYTHONHOME PYTHONPATH
+exec "$base/runtime/bin/python3.13" -I -B "$base/$tool" "$@"

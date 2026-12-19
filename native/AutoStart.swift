@@ -82,7 +82,11 @@ final class Observer:NSObject {
         guard child==nil,gate.shouldStart(pid,trusted:true) else {return}
         let tool=home.appendingPathComponent("skills/context-panel/scripts/summary.py")
         let p=Process()
+        #if PACKAGED
+        p.executableURL=tool.deletingLastPathComponent().appendingPathComponent("runtime/bin/python3.13")
+        #else
         p.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+        #endif
         p.arguments=["-I","-B",tool.path,"auto"]
         p.standardInput=FileHandle.nullDevice
         p.standardOutput=FileHandle.nullDevice

@@ -10,6 +10,8 @@ target = Path.home() / ".codex" / "skills" / "context-panel"
 marker = target / ".installed-context-panel"
 if target.is_symlink() or (target.exists() and not marker.is_file()):
     raise SystemExit("已有同名技能，已保留原目录。")
+if (target / "scripts/runtime").exists():
+    raise SystemExit("已安装独立版。请使用新版应用更新面板。")
 with tempfile.TemporaryDirectory(prefix="codex-summary-") as temp:
     binary = Path(temp)/"ContextSummary"
     files = [source/"native"/f for f in ("Anchor.swift","SummaryView.swift","Checks.swift","main.swift")]
@@ -19,6 +21,10 @@ with tempfile.TemporaryDirectory(prefix="codex-summary-") as temp:
     marker.touch()
     scripts = target / "scripts"
     scripts.mkdir(exist_ok=True)
+    # The source build uses Apple's compiler-provided Python.
+    ctl = scripts / "panelctl"
+    ctl.write_text((source/"scripts/panelctl").read_text().replace('"$base/runtime/bin/python3.13"', '"/usr/bin/python3"'))
+    ctl.chmod(0o700)
     for filename in ("SKILL.md", "agents/openai.yaml"):
         to = target / filename
         to.parent.mkdir(exist_ok=True)

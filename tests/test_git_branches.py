@@ -67,7 +67,7 @@ class GitBranchTests(unittest.TestCase):
         self.assertEqual(state['current'], 'main')
         self.assertEqual(state['host'], 'GitLab')
         state['branches'].clear()
-        with patch('git_branches.subprocess.run') as run:
+        with patch('git_branches._repository') as run:
             self.assertEqual(len(self.reader.snapshot(A)['branches']), 1)
             run.assert_not_called()
         self.assertIsNone(self.reader.snapshot(B))
@@ -110,13 +110,77 @@ class GitBranchTests(unittest.TestCase):
         self.assertEqual(len(state['branches']), 12)
         self.assertEqual(state['branches'][0]['name'], 'main')
 
-    def test_fail_closed_on_git_timeout(self):
-        with patch('git_branches.subprocess.run', side_effect=subprocess.TimeoutExpired('git', .4)) as run:
+    def test_worktree_private_head_and_shared_packed_refs(self):
+        self.git('remote', 'add', 'origin', 'https://github.com/example/repo')
+        self.git('commit', '--allow-empty', '-m', 'init')
+        self.git('update-ref', 'refs/remotes/origin/feature/packed', 'HEAD')
+        linked = self.home / '另一个 worktree'
+        self.git('worktree', 'add', '-b', 'linked', str(linked))
+        self.git('pack-refs', '--all', '--prune')
+        self.git('branch', 'loose')
+        with closing(sqlite3.connect(self.home / 'state_5.sqlite')) as db:
+            db.execute('INSERT INTO threads VALUES (?, ?)', (B, str(linked)))
+            db.commit()
+        with patch('subprocess.Popen', side_effect=AssertionError('Unexpected command')):
+            state = self.reader.snapshot(B)
+        self.assertEqual(state['repo'], linked.name)
+        self.assertEqual(state['current'], 'linked')
+        self.assertEqual([b['name'] for b in state['branches']],
+                         ['linked', 'loose', 'main', 'feature/packed'])
+        self.assertTrue(state['branches'][-1]['remote'])
+
+
+class NoToolsTests(unittest.TestCase):
+    """Construct the files backend directly, without Git or developer tools."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        root = self.home / 'repo'
+        self.gitdir = root / '.git'
+        (self.gitdir / 'refs/heads').mkdir(parents=True)
+        (self.gitdir / 'HEAD').write_text('ref: refs/heads/main\n')
+        (self.gitdir / 'config').write_text(
+            '[remote "origin"]\n url = git@github.com:demo/test.git\n'
+            '[include]\n path = ignored.config\n')
+        (self.gitdir / 'ignored.config').write_text('[remote "ignored"]\n url = ignored\n')
+        (self.gitdir / 'packed-refs').write_text(
+            '# pack-refs with: peeled\n' +
+            'a' * 40 + ' refs/remotes/origin/one\n' +
+            'b' * 40 + ' refs/remotes/ignored/two\n')
+        with closing(sqlite3.connect(self.home / 'state_5.sqlite')) as db:
+            db.execute('CREATE TABLE threads(id, cwd)')
+            db.execute('INSERT INTO threads VALUES (?, ?)', (A, str(root)))
+            db.commit()
+        self.reader = BranchReader(self.home)
+
+    def test_no_tools_or_symlink_traversal(self):
+        outside = self.home / 'outside'
+        outside.mkdir()
+        (outside / 'private').write_text('f' * 40 + '\n')
+        refs = self.gitdir / 'refs/heads'
+        (refs / 'other').symlink_to(outside)
+        (refs / 'alias').symlink_to(outside / 'private')
+        (refs / 'temp.lock').write_text('f' * 40 + '\n')
+        (refs / 'unfinished').write_text('invalid\n')
+        os.mkfifo(refs / 'pipe')
+        with patch('subprocess.Popen', side_effect=AssertionError('Unexpected command')):
+            state = self.reader.snapshot(A)
+        self.assertEqual(state['host'], 'GitHub')
+        self.assertEqual([b['name'] for b in state['branches']], ['main', 'one'])
+
+    def test_fail_closed_on_timeout(self):
+        with patch('git_branches.time.monotonic', side_effect=[0, 1, 2]):
             self.assertIsNone(self.reader.snapshot(A))
-            args = run.call_args.kwargs
-            self.assertLessEqual(args['timeout'], .4)
-            self.assertEqual(args['env']['GIT_ALLOW_PROTOCOL'], '')
-            self.assertEqual(args['env']['GIT_NO_LAZY_FETCH'], '1')
+
+    def test_rejects_oversized_or_linked_metadata(self):
+        head = self.gitdir / 'HEAD'
+        head.write_text('ref: refs/heads/' + 'a' * 4096)
+        self.assertIsNone(self.reader.snapshot(A))
+        head.unlink()
+        head.symlink_to(self.gitdir / 'config')
+        self.assertIsNone(BranchReader(self.home).snapshot(A))
 
 
 if __name__ == '__main__':
