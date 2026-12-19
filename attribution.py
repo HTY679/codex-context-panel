@@ -87,7 +87,7 @@ def _operands(program, args):
     return args[i:]
 
 
-def _stages(command):
+def _stages(command, windows=False):
     if isinstance(command, list) and command and all(isinstance(v, str) for v in command):
         if len(command) == 3 and posixpath.basename(command[0]) in ('sh', 'bash', 'zsh', 'dash') \
                 and command[1] in ('-c', '-lc'):
@@ -103,6 +103,10 @@ def _stages(command):
         lexer = shlex.shlex(line, posix=True, punctuation_chars=';&|')
         lexer.whitespace_split = True
         lexer.commenters = ''
+        if windows or re.search(r'[A-Za-z]:\\', line):
+            # A PowerShell path separator is not a POSIX escape. Retain it so
+            # privacy filters still recognize e.g. Users, .ssh and .env.
+            lexer.escape = ''
         stage, connector = [], ''
         for token in lexer:
             if re.fullmatch('[;&|]+', token):
@@ -138,7 +142,7 @@ def _parse(command, cwd):
         return [_path(next(v for v in match.groups() if v), cwd)], cwd
     paths = []
     previous_read = False
-    for stage, piped in _stages(command):
+    for stage, piped in _stages(command, windows=bool(re.match(r'^[A-Za-z]:/', cwd))):
         program, args = posixpath.basename(stage[0]), stage[1:]
         if program == 'cd':
             if args[:1] == ['--']:

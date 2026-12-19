@@ -15,7 +15,7 @@ ROOT = Path(os.environ.get('PANEL_TEST_ROOT', Path(__file__).resolve().parents[1
 sys.path.insert(0, str(ROOT))
 import summary
 from session_data import _windows_path, _file
-from attribution import argument_paths, command_paths
+from attribution import argument_paths, command_paths, display_paths
 
 THREAD = '00000000-0000-0000-0000-000000000001'
 OTHER = '00000000-0000-0000-0000-000000000002'
@@ -95,6 +95,8 @@ class WindowsDataTests(unittest.TestCase):
         self.assertEqual(command_paths(dict(cwd=cwd, command=r'Get-Content .\README.md -TotalCount 10')),
                          ['C:/project/README.md'])
         self.assertEqual(argument_paths(dict(cwd=cwd, path=r'D:\src\foo.py')), ['D:/src/foo.py'])
+        secret = command_paths(dict(cwd=cwd, command=r'cat C:\Users\demo\.ssh\id_rsa'))
+        self.assertEqual(list(display_paths(secret).values()), ['敏感文件'])
         for cmd in ('Get-Content *', 'Get-Content $path', 'Get-Content a; echo unrelated', 'Get-Content a | command'):
             self.assertEqual(command_paths(dict(cwd=cwd, command=cmd)), [])
 

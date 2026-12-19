@@ -81,7 +81,7 @@ def verify():
         for image in root.glob('preview*.png'):
             shutil.copyfile(image, DIST/image.name)
     digest = hashlib.sha256(EXE.read_bytes()).hexdigest()
-    EXE.with_suffix('.exe.sha256').write_text(digest+'  '+EXE.name+'\n', encoding='ascii')
+    EXE.with_suffix('.exe.sha256').write_bytes((digest+'  '+EXE.name+'\n').encode('ascii'))
     print(EXE.name,EXE.stat().st_size,digest)
 
 

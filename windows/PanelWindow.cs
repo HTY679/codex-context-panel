@@ -244,7 +244,7 @@ namespace ContextPanel
         void SetTheme(bool night)
         {
             dark = night;
-            Background = ColorBrush(dark ? 0x202020 : 0xffffff);
+            root.Background = Background = ColorBrush(dark ? 0x202020 : 0xffffff);
             ink = ColorBrush(dark ? 0xebebec : 0x191b1d);
             muted = ColorBrush(dark ? 0xb7b9be : 0x676b72);
             hover = ColorBrush(dark ? 0x303136 : 0xf3f4f5);

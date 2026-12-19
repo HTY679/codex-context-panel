@@ -1,6 +1,10 @@
 using System;
 using System.IO;
 using System.Windows;
+using System.Threading;
+using System.Windows.Interop;
+using System.Windows.Controls;
+using System.Windows.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -19,6 +23,56 @@ namespace ContextPanel
             using (var output=File.Create(path)) png.Save(output);
         }
 
+        // Exercise the actual desktop UI Automation API from a separate MTA with a live
+        // WPF message pump, without needing a Codex account or a real conversation.
+        static Anchor Locate(Window window)
+        {
+            IntPtr hwnd = new WindowInteropHelper(window).Handle;
+            var frame = new DispatcherFrame();
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            Anchor result = null;
+            Exception problem = null;
+            ThreadPool.QueueUserWorkItem(delegate {
+                try { result = Locator.Find(hwnd); }
+                catch (Exception ex) { problem = ex; }
+                finally { dispatcher.BeginInvoke(new Action(delegate { frame.Continue=false; })); }
+            });
+            var timer = new DispatcherTimer { Interval=TimeSpan.FromSeconds(8) };
+            timer.Tick += delegate { problem=new TimeoutException("UI Automation timeout"); frame.Continue=false; };
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+            timer.Stop();
+            if (problem!=null) throw problem;
+            return result;
+        }
+
+        static void TestWindow()
+        {
+            var host=new Window {Left=4,Top=4, Width=820, Height=580, Title="Fixture", ShowInTaskbar=false,
+                                 WindowStartupLocation=WindowStartupLocation.Manual, WindowStyle=WindowStyle.None};
+            var rows=new StackPanel {Margin=new Thickness(15,4,8,0)};
+            rows.Children.Add(new TextBlock {Text="摘要", Height=30});
+            var label=new TextBlock {Text="来源", Margin=new Thickness(0,30,0,0), Height=24};
+            rows.Children.Add(label);
+            var last=new Button {Content="Fixture",Margin=new Thickness(0,5,0,0),Height=32};
+            rows.Children.Add(last);
+            var group=new GroupBox {Width=288,HorizontalAlignment=HorizontalAlignment.Right,
+                HorizontalContentAlignment=HorizontalAlignment.Stretch, VerticalContentAlignment=VerticalAlignment.Top,
+                Content=rows, Margin=new Thickness(0,36,2,0)};
+            host.Content=group;
+            host.Show();
+            host.UpdateLayout();
+            try {
+                Anchor anchor=Locate(host);
+                Point edge=last.PointToScreen(new Point(0,last.ActualHeight));
+                if (anchor==null || anchor.Y<edge.Y || anchor.Width<180)
+                    throw new Exception("UIA failed to locate the free area below native controls.");
+                label.Text="Other";
+                host.UpdateLayout();
+                if (Locate(host)!=null) throw new Exception("UIA accepted an unrelated panel.");
+            } finally { host.Close(); }
+        }
+
         internal static int Run(string root)
         {
             string log=Path.Combine(root,"test.log");
@@ -27,6 +81,8 @@ namespace ContextPanel
                 var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
                 Locator.SelfTest();
                 File.WriteAllText(log,"Summary geometry and DPI checks passed\n");
+                TestWindow();
+                File.AppendAllText(log,"Live UI Automation on synthetic summary and unrelated window passed\n");
                 string installed=Path.Combine(root,"离线 测试");
                 Program.Stage(installed);
                 Program.Stage(installed);
