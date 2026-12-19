@@ -5,24 +5,22 @@ import plistlib
 import shutil
 import stat
 import subprocess
-import tarfile
+import sys
 import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'build'
 DIST = ROOT / 'dist'
-VERSION = '1.1.0'
+VERSION = '1.3.0'
 LABEL = 'local.codex.context-panel.autostart'
 APP = 'Codex Context Panel.app'
 HELPER = 'Codex 上下文助手.app'
 BINARY = 'ContextPanelLauncher'
-RELEASE = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-aarch64-apple-darwin-'
+SOURCE = 'Python-3.13.18.tar.xz'
 DEPS = {
-    'python.tar.gz': (RELEASE + 'install_only_stripped.tar.gz',
-        'd48c41b0e03bb060c3a87e18b00e4b1947671fb0286fa6c9066e1637f40c82c8'),
-    'notices.tar.zst': (RELEASE + 'pgo%2Blto-full.tar.zst',
-        '6ad47cac88184b0b23167ac7554c3a11f73f455c0df8420f4c32ec18a992759a'),
+    SOURCE: ('https://www.python.org/ftp/python/3.13.18/' + SOURCE,
+             'abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68'),
     'tiktoken.whl': ('https://files.pythonhosted.org/packages/1f/05/dcf94486d5c5c8d34496abe271ac76c5b785507c8eae71b3708f1ad9b45a/tiktoken-0.12.0-cp313-cp313-macosx_11_0_arm64.whl',
         'a01b12f69052fbe4b080a2cfb867c4de12c704b56178edf1d1d7b273561db160'),
 }
@@ -30,6 +28,7 @@ MODULES = ('summary.py', 'session_data.py', 'autostart.py', 'composition.py',
            'detail_counts.py', 'attribution.py', 'git_branches.py')
 NATIVE = ('Anchor.swift', 'SummaryView.swift', 'Checks.swift', 'main.swift')
 INPUTS = [*MODULES, 'context-panel/SKILL.md', 'context-panel/agents/openai.yaml',
+          'scripts/pack_vocab.py', 'scripts/runtime_files.py', 'scripts/build_cpython.sh',
           'scripts/packaged_install.py', 'scripts/panelctl', 'scripts/icon.swift',
           'vendor/o200k_base.json', 'vendor/o200k_base.tiktoken',
           *('native/'+n for n in (*NATIVE, 'AutoStart.swift', 'Installer.swift'))]
@@ -56,30 +55,42 @@ def write(path, content, executable=False):
     path.chmod(0o755 if executable else 0o644)
 
 
-def runtime(scripts):
-    # Static CPython executable, selected stdlib and extension modules. No pip, Tk, SDK or headers.
-    base = scripts/'runtime'
-    omit = {'site-packages', 'idlelib', 'tkinter', 'turtledemo', 'ensurepip', 'venv',
-            'test', 'tests', '__pycache__', '_pyrepl', 'lib2to3'}
-    with tarfile.open(fetch('python.tar.gz'), 'r:gz') as archive:
-        for entry in archive:
-            p = PurePosixPath(entry.name)
-            if not entry.isfile() or p.is_absolute() or '..' in p.parts or omit.intersection(p.parts):
-                continue
-            binary = p.as_posix() == 'python/bin/python3.13'
-            if not binary:
-                if p.parts[:3] != ('python','lib','python3.13') or p.name.startswith('_tkinter'):
-                    continue
-                if p.suffix not in ('.py', '.so') and p.name != 'LICENSE.txt':
-                    continue
-            write(base.joinpath(*p.parts[1:]), archive.extractfile(entry).read(), binary or p.suffix == '.so')
-    # The matching full distribution supplies notices that install_only omits.
-    subprocess.run(['/usr/bin/tar', '-xf', fetch('notices.tar.zst'), '-C', base,
-                    '--strip-components', '1', 'python/licenses'], check=True)
+def copy_python(tree, base):
+    from runtime_files import keep_module, MAC_EXTENSIONS
+    lib = base/'lib/python3.13'
+    interpreter = tree/('python.exe' if (tree/'python.exe').exists() else 'python')
+    binaries = [(interpreter, base/'bin/python3.13')]
+    for name in sorted(MAC_EXTENSIONS):
+        extension, = (tree/'Modules').glob(name+'.cpython-313-darwin.so')
+        binaries.append((extension,lib/'lib-dynload'/extension.name))
+    for src, dest in binaries:
+        write(dest,src.read_bytes(),True)
+    # Do not distribute an interpreter linked to a Homebrew prefix or the builder's SDK.
+    linked = subprocess.check_output(['/usr/bin/otool','-L',*[dest for _,dest in binaries]],text=True)
+    for line in linked.splitlines():
+        if line.startswith('\t') and not line.strip().startswith(('/usr/lib/', '/System/Library/')):
+            raise RuntimeError('Non-system dependency: '+line)
+    for module in (tree/'Lib').rglob('*.py'):
+        relative = module.relative_to(tree/'Lib')
+        if keep_module(relative.as_posix(),windows=False):
+            write(lib/relative,module.read_bytes())
+    write(base/'licenses/LICENSE.cpython.txt',(tree/'LICENSE').read_bytes())
+    write(base/'licenses/LICENSE.expat.txt',(tree/'Modules/expat/COPYING').read_bytes())
     (base/'licenses/DISTRIBUTION.txt').write_text(
-        'CPython 3.13.18, python-build-standalone 20261215, arm64 macOS.\n'
-        'Redistributed as a subset with the interpreter, library modules and license files.\n'
-        + DEPS['python.tar.gz'][0] + '\n' + DEPS['tiktoken.whl'][0] + '\n')
+        'CPython 3.13.18, arm64 macOS. Built from the official source with -Os.\n'
+        'Redistributed with selected library modules, using system SQLite.\n'
+        + DEPS[SOURCE][0] + '\n' + DEPS['tiktoken.whl'][0] + '\n')
+
+
+def runtime(src, scripts):
+    # Only release builders compile Python. Use a throwaway prefix without spaces;
+    # no install step, local Python configuration or user site packages.
+    with tempfile.TemporaryDirectory(dir='/tmp',prefix='panel-cpython-') as tmp:
+        with (BUILD/'python-build.log').open('w') as log:
+            subprocess.run(['/bin/sh',src/'scripts/build_cpython.sh',fetch(SOURCE)],
+                           cwd=tmp,env={'PATH':'/usr/bin:/bin:/usr/sbin:/sbin'},check=True,
+                           stdout=log,stderr=subprocess.STDOUT)
+        copy_python(Path(tmp),scripts/'runtime')
     with zipfile.ZipFile(fetch('tiktoken.whl')) as wheel:
         for item in wheel.namelist():
             p = PurePosixPath(item)
@@ -96,7 +107,7 @@ def sign(target, label):
 
 def bundle(app, exe, identifier, **extra):
     info = dict(CFBundleExecutable=exe, CFBundleName=app.stem,
-                CFBundleIdentifier=identifier, CFBundlePackageType='APPL', CFBundleVersion='110',
+                CFBundleIdentifier=identifier, CFBundlePackageType='APPL', CFBundleVersion='130',
                 CFBundleShortVersionString=VERSION, LSMinimumSystemVersion='13.0', **extra)
     write(app/'Contents/Info.plist', plistlib.dumps(info))
     binary = app/'Contents/MacOS'/exe
@@ -109,12 +120,15 @@ def assemble(src, app):
     payload = res/'payload'
     scripts = payload/'scripts'
     shutil.copytree(src/'context-panel', payload)
-    shutil.copytree(src/'vendor', scripts/'vendor')
+    sys.path.insert(0,str(src/'scripts'))
+    from pack_vocab import pack
+    write(scripts/'vendor/o200k_base.bin', pack((src/'vendor/o200k_base.tiktoken').read_bytes()))
+    write(scripts/'vendor/o200k_base.json', (src/'vendor/o200k_base.json').read_bytes())
     for name in MODULES:
         shutil.copyfile(src/name, scripts/name)
     shutil.copy(src/'scripts/panelctl', scripts/'panelctl')
     shutil.copyfile(src/'scripts/packaged_install.py', res/'packaged_install.py')
-    runtime(scripts)
+    runtime(src,scripts)
     helper = app/'Contents/Helpers'/HELPER
     observer = bundle(helper, BINARY, LABEL, LSUIElement=True,
                       NSAccessibilityUsageDescription='在 Codex 的摘要区域定位并显示本地上下文用量。')

@@ -12,7 +12,7 @@ import stat
 import time
 from urllib.parse import unquote, urlsplit
 
-from session_data import local_path, rollout_paths
+from session_data import local_path, readonly_uri, rollout_paths
 
 
 _THREAD = re.compile(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
@@ -39,7 +39,7 @@ def _thread_directory(home, thread):
     db = local_path(home / 'state_5.sqlite')
     if db.is_file():
         try:
-            with closing(sqlite3.connect(db.as_uri()+'?mode=ro', uri=True, timeout=.05)) as conn:
+            with closing(sqlite3.connect(readonly_uri(db), uri=True, timeout=.05)) as conn:
                 row = conn.execute('SELECT cwd FROM threads WHERE id=?', (thread,)).fetchone()
             if row and row[0]:
                 return _directory(row[0])

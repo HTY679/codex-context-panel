@@ -12,7 +12,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
 from threading import Lock
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 
 _ID = re.compile(r'[\da-fA-F]{8}(?:-[\da-fA-F]{4}){3}-[\da-fA-F]{12}')
@@ -61,6 +61,15 @@ def local_path(value):
         if attrs & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             raise ValueError('Unexpected Windows reparse point')
     return path
+
+
+def readonly_uri(path):
+    # Python 3.14's Windows Path.as_uri imports the entire HTTP client stack.
+    # Quote local filesystem bytes, never interpreting '#' or '?' as URI metadata.
+    if isinstance(path, PureWindowsPath):
+        drive_path = _windows_path(path).as_posix()
+        return 'file:///' + quote(drive_path, safe='/:') + '?mode=ro'
+    return path.as_uri() + '?mode=ro'
 
 
 def rollout_paths(root, thread):
@@ -540,7 +549,7 @@ class SessionReader:
         db = local_path(self.home / 'state_5.sqlite')
         if db.is_file():
             try:
-                with closing(sqlite3.connect(db.as_uri() + '?mode=ro', uri=True, timeout=.15)) as conn:
+                with closing(sqlite3.connect(readonly_uri(db), uri=True, timeout=.15)) as conn:
                     row = conn.execute('SELECT rollout_path, model FROM threads WHERE id = ?', (thread_id,)).fetchone()
                 if row and row[0]:
                     return local_path(row[0]), row[1]

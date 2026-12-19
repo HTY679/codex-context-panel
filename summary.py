@@ -20,7 +20,7 @@ if not WINDOWS:
 BASE = Path(__file__).resolve().parent
 ROUTE = re.compile(r"/local/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/?")
 sys.path.insert(0, str(BASE))
-from session_data import SessionReader, local_path
+from session_data import SessionReader, local_path, readonly_uri
 from git_branches import BranchReader
 
 HOME = local_path(Path(os.environ.get("CODEX_HOME", "~/.codex")).expanduser()).resolve()
@@ -31,7 +31,7 @@ def active_id(home):
     # Deliberately do not guess from thread recency. No other chat is a fallback.
     try:
         db_path = local_path(home / ".codex-global-state.sqlite")
-        with contextlib.closing(sqlite3.connect(db_path.as_uri()+"?mode=ro",uri=True,timeout=.04)) as db:
+        with contextlib.closing(sqlite3.connect(readonly_uri(db_path),uri=True,timeout=.04)) as db:
             rows = db.execute("SELECT value FROM settings WHERE key='desktop-last-route-v1' LIMIT 2").fetchall()
         if len(rows) != 1:
             return None
@@ -65,7 +65,7 @@ def matches_window(home, thread, title):
         return False
     try:
         db_path = local_path(home / "state_5.sqlite")
-        with contextlib.closing(sqlite3.connect(db_path.as_uri()+"?mode=ro",uri=True,timeout=.05)) as db:
+        with contextlib.closing(sqlite3.connect(readonly_uri(db_path),uri=True,timeout=.05)) as db:
             if WINDOWS:
                 return _windows_title(db, thread, title)
             row = db.execute("SELECT name, title FROM threads WHERE id=?",(thread,)).fetchone()

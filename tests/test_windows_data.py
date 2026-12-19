@@ -14,7 +14,7 @@ from unittest.mock import patch
 ROOT = Path(os.environ.get('PANEL_TEST_ROOT', Path(__file__).resolve().parents[1])).resolve()
 sys.path.insert(0, str(ROOT))
 import summary
-from session_data import _windows_path, _file
+from session_data import _windows_path, _file, readonly_uri
 from attribution import argument_paths, command_paths, display_paths
 
 THREAD = '00000000-0000-0000-0000-000000000001'
@@ -57,6 +57,12 @@ class WindowsDataTests(unittest.TestCase):
             db.execute('INSERT INTO threads VALUES (?,?,?,?,?,?)',
                        (THREAD, TITLE, TITLE, self.project.as_uri(), str(log), 'model'))
             db.commit()
+
+    def test_readonly_local_uri(self):
+        self.assertEqual(readonly_uri(PureWindowsPath('D:/部分 #1/50%.sqlite')),
+                         'file:///D:/%E9%83%A8%E5%88%86%20%231/50%25.sqlite?mode=ro')
+        with self.assertRaises(ValueError):
+            readonly_uri(PureWindowsPath('//server/share/index.sqlite'))
 
     def test_local_drive_and_path_labels(self):
         for value in [r'C:\x\中文 test', r'\\?\C:\x\中文 test', 'file:///C:/x/中文%20test']:

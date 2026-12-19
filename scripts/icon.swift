@@ -13,8 +13,9 @@ for size in [16, 32, 128, 256, 512] {
         let ctx = NSGraphicsContext.current!.cgContext
         ctx.scaleBy(x:CGFloat(px)/1024, y:CGFloat(px)/1024)
         let tile = NSBezierPath(roundedRect:NSRect(x:96,y:96,width:832,height:832), xRadius:192, yRadius:192)
-        NSGradient(starting:NSColor(srgbRed:0.12,green:0.20,blue:0.34,alpha:1),
-                   ending:NSColor(srgbRed:0.04,green:0.07,blue:0.15,alpha:1))!.draw(in:tile,angle:-70)
+        // A flat navy background keeps every icon size sharp without gradient noise.
+        NSColor(srgbRed:0.08,green:0.135,blue:0.235,alpha:1).setFill()
+        tile.fill()
         let outline = NSBezierPath(roundedRect:NSRect(x:226,y:268,width:572,height:488),xRadius:76,yRadius:76)
         NSColor.white.setStroke()
         outline.lineWidth = 44
