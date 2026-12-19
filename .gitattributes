@@ -1,0 +1,4 @@
+vendor/** linguist-vendored
+*.tiktoken binary
+*.so binary
+*.png binary

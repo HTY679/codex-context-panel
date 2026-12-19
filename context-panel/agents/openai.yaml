@@ -1,0 +1,4 @@
+interface:
+  display_name: "摘要中的上下文"
+  short_description: "在 Mac 版 Codex 的摘要区域查看当前对话的上下文用量和任务明细"
+  default_prompt: "用 $context-panel 在摘要里显示上下文。"

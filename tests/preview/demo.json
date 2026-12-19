@@ -1,0 +1,31 @@
+{
+  "serial": 1,
+  "model": "gpt-5-codex",
+  "used": 104200,
+  "capacity": 258400,
+  "cached": 89100,
+  "compactions": 1,
+  "trend": [38100,43600,48800,55000,56700,58600,63100,64800,68500,72800,78700,80000,83500,89100,93200,96700,101000,104200],
+  "composition": {"user":4200,"assistant":7600,"files":25600,"tools":39600,"other":27200},
+  "fileParts": [
+    {"name":"src/Editor.swift","tokens":10100},
+    {"name":"tests/Editor.swift","tokens":7000},
+    {"name":"README.md","tokens":4200},
+    {"name":"Theme.swift","tokens":2800},
+    {"name":"config.toml","tokens":1500}
+  ],
+  "toolParts": [
+    {"name":"exec_command","tokens":18200},
+    {"name":"apply_patch","tokens":11900},
+    {"name":"write_stdin","tokens":5250},
+    {"name":"functions.exec","tokens":3100},
+    {"name":"read_file","tokens":1150}
+  ],
+  "otherParts": {"definitions":9300,"skills":5600,"memory":3600,"instructions":3300,"workspace":800,"unknown":4600},
+  "otherFlags": ["compacted"],
+  "goals": ["查看上下文组成","优化长列表滚动","显示 Git 分支"],
+  "files": ["Editor.swift","README.md","Theme.swift","config.toml","EditorTests.swift"],
+  "decisions": ["按类别汇总","按用量排序","使用原生滚动视图"],
+  "done": ["显示用量","添加排行","测试布局"],
+  "todo": []
+}

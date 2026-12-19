@@ -1,0 +1,24 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.env
+.env.*
+.venv/
+.pytest_cache/
+*.log
+*.sqlite*
+*.jsonl
+*.installing
+.build*/
+.*-dir
+/output/
+/build/
+/dist/
+/ContextSummary
+/ContextPanelLauncher
+*.app/
+*.dSYM/
+# The offline wheel needs its extension and license, not pip's machine-local records.
+vendor/*.dist-info/RECORD
+vendor/*.dist-info/INSTALLER
+vendor/*.dist-info/REQUESTED
