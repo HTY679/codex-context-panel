@@ -1,10 +1,13 @@
 # Codex Context Panel
 
-在 macOS 版 Codex 的右侧「摘要」里查看当前对话的上下文用量。展开后可以按 token 数找出占用最多的文件和工具，回顾任务、决策和已完成的工作。
+在 Windows 和 macOS 版 Codex 的右侧「摘要」里查看当前对话的上下文用量。展开后可以按 token 数找出占用最多的文件和工具，回顾任务、决策和已完成的工作。
 
-**[下载 macOS 独立安装包](https://github.com/HTY679/codex-context-panel/releases/latest/download/Codex-Context-Panel-macOS-arm64.zip)** · [安装说明](#安装) · [更新记录](https://github.com/HTY679/codex-context-panel/releases) · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/latest/download/Codex-Context-Panel-macOS-arm64.zip.sha256)
+| 系统 | 独立安装包 | 使用方法 |
+| --- | --- | --- |
+| Windows 11 或 Windows 10 22H2，x64 | **[下载 Windows EXE](https://github.com/HTY679/codex-context-panel/releases/download/v1.2.0/Codex-Context-Panel-Windows-x64.exe)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.2.0/Codex-Context-Panel-Windows-x64.exe.sha256) | 双击运行，右键托盘图标管理 |
+| macOS 13 及以上，Apple Silicon | **[下载 macOS ZIP](https://github.com/HTY679/codex-context-panel/releases/download/v1.1.0/Codex-Context-Panel-macOS-arm64.zip)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.1.0/Codex-Context-Panel-macOS-arm64.zip.sha256) | 解压后双击 Codex Context Panel.app |
 
-适用于 **Apple Silicon Mac · macOS 13 及以上**。解压后双击 **Codex Context Panel.app**。无需安装 Xcode、命令行开发工具、Python 或 Git。
+两版都内置运行环境和离线词表，无需另装 Python、Git 或开发工具。[安装说明](#安装) · [更新记录](https://github.com/HTY679/codex-context-panel/releases)
 
 <p>
   <img src="docs/screenshots/读取文件排行.png" alt="按占用从高到低查看文件" width="286">
@@ -21,6 +24,27 @@
 - 跟随前台会话、随 Codex 启动。顶部用量区固定，内容超出高度时可滚动或拖动滑块。
 
 ## 安装
+
+### Windows x64
+
+<p>
+  <img src="docs/screenshots/windows-files.png" alt="Windows 浅色模式的文件排行" width="290">
+  <img src="docs/screenshots/windows-tools.png" alt="Windows 深色模式的工具排行" width="290">
+</p>
+
+上图使用模拟会话，由 Windows 原生面板渲染。
+
+1. [下载 Windows 独立版](https://github.com/HTY679/codex-context-panel/releases/download/v1.2.0/Codex-Context-Panel-Windows-x64.exe)，双击运行。它会安装到当前账户，在任务栏通知区域显示图标。无需管理员权限或命令行。
+2. 打开 Codex 桌面端的本地对话，固定右侧「摘要」，在原有内容下方点击「上下文」。待产生第一条用量记录后即可查看统计。
+3. 右键托盘图标可查看状态、更改「登录 Windows 时启动助手」或退出。默认登录时启动助手，前台 Codex 窗口匹配后才显示面板。重复打开安装程序可重新启动助手。
+
+当前为 Windows 首版，面向 Intel 和 AMD 的 x64 设备，使用[系统内置的 .NET Framework](https://learn.microsoft.com/zh-cn/dotnet/framework/get-started/system-requirements) 和 Windows UI 自动化。内置 CPython 3.14.11、SQLite、tiktoken 和词表。EXE 尚未使用发布者证书签名，请核对下载来源和校验文件。已在 Windows 构建机上验证模拟窗口和会话，真实 Codex 的界面结构、语言和版本可能影响定位。
+
+**没有出现面板时**，先右键托盘图标查看状态。确保是前台本地对话，摘要为中文或英文界面，原有内容下方至少留出约 80 个逻辑像素。若窗口标题过于笼统、对话重名或本地索引不匹配，面板会隐藏，避免误显示其他对话。请使用默认的本机 `%USERPROFILE%\.codex` 目录，暂不读取网络盘和重定向的目录。
+
+**卸载**时，先在托盘菜单取消登录启动并退出，再删除 `%LOCALAPPDATA%\CodexContextPanel`。请保留存放 Codex 对话的 `.codex` 目录。
+
+### macOS
 
 1. [下载安装包](https://github.com/HTY679/codex-context-panel/releases/latest/download/Codex-Context-Panel-macOS-arm64.zip)，解压后双击 **Codex Context Panel.app**。安装窗口会显示进度，无需打开终端。
 2. 首次使用时打开 Codex，按安装窗口提示进入「系统设置 → 隐私与安全性 → 辅助功能」，允许 **Codex 上下文助手**。这项权限用于定位右侧摘要。
@@ -47,9 +71,9 @@ curl -fsSL https://raw.githubusercontent.com/HTY679/codex-context-panel/v1.1.0/i
 
 </details>
 
-安装应用将技能放入 `~/.codex/skills/context-panel/`。启动助手位于 `~/Applications/Codex 上下文助手.app`，通过当前用户的 LaunchAgent 跟随 Codex 启动。助手使用辅助功能定位摘要，在旁边绘制无边框视图，不修改 Codex 安装包。客户端界面结构变化后可能需要适配。
+macOS 安装应用将技能放入 `~/.codex/skills/context-panel/`。启动助手位于 `~/Applications/Codex 上下文助手.app`，通过当前用户的 LaunchAgent 跟随 Codex 启动。助手使用辅助功能定位摘要，在旁边绘制无边框视图，不修改 Codex 安装包。客户端界面结构变化后可能需要适配。
 
-## 状态和管理
+## macOS 状态和管理
 
 ```sh
 S="$HOME/.codex/skills/context-panel/scripts"
@@ -67,7 +91,9 @@ S="$HOME/.codex/skills/context-panel/scripts"
 
 ## 开发与验证
 
-仅开发者需要 Xcode Command Line Tools。保留的 `./Install.command` 用于从源码编译，需 Apple 的 Python 3.9 和源码附带的旧版扩展。普通用户请下载上方独立安装包。
+Windows 开发者可在 x64 Windows 上用 Python 3.10 或更新版本执行 `python -I -B -X utf8 windows/build.py`。脚本校验 [CPython 嵌入包](https://www.python.org/ftp/python/3.14.11/) 和 [tiktoken wheel](https://pypi.org/project/tiktoken/0.12.0/#files)，使用系统 .NET Framework 编译器构建 WPF 应用，把 EXE、校验文件和模拟预览输出到 `dist/`。自动化测试使用临时目录和模拟数据。[查看 Windows 构建](https://github.com/HTY679/codex-context-panel/actions/workflows/windows.yml)。
+
+macOS 开发者需要 Xcode Command Line Tools。保留的 `./Install.command` 用于从源码编译，需 Apple 的 Python 3.9 和源码附带的旧版扩展。普通用户请下载上方独立安装包。
 
 ```sh
 /usr/bin/python3 -B -Werror -m unittest discover -s tests
@@ -83,6 +109,6 @@ sh tests/scroll/run.sh
 
 ## 依赖与致谢
 
-独立版内置 [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) 的 CPython 3.13.18 与所需模块，许可文件随包存放在 `scripts/runtime/licenses/`。源码安装和独立安装分别使用适配自身 Python 版本的扩展。
+macOS 独立版内置 [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) 的 CPython 3.13.18 与所需模块，许可文件随包存放在 `scripts/runtime/licenses/`。源码安装和独立安装分别使用适配自身 Python 版本的扩展。
 
-内置 [tiktoken 0.12.0](https://github.com/openai/tiktoken) 的 macOS arm64 扩展、Python 包和 [o200k_base 词表](https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken)，保留其 [MIT 许可](vendor/tiktoken-0.12.0.dist-info/licenses/LICENSE)。用量与趋势展示参考了 [dsh-context](https://github.com/bowenliang123/dsh-context#readme)。
+两版均内置 [tiktoken 0.12.0](https://github.com/openai/tiktoken) 的对应平台扩展、Python 包和 [o200k_base 词表](https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken)，保留其 [MIT 许可](vendor/tiktoken-0.12.0.dist-info/licenses/LICENSE)。用量与趋势展示参考了 [dsh-context](https://github.com/bowenliang123/dsh-context#readme)。
