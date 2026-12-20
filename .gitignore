@@ -22,3 +22,7 @@ __pycache__/
 vendor/*.dist-info/RECORD
 vendor/*.dist-info/INSTALLER
 vendor/*.dist-info/REQUESTED
+
+# Release signing keys must live outside the worktree.
+*.pem
+*.p12

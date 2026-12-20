@@ -88,6 +88,59 @@ namespace ContextPanel
             } finally { host.Close(); }
         }
 
+        static void Reject(byte[] manifest)
+        {
+            try { new Release(manifest); }
+            catch (InvalidDataException) { return; }
+            throw new Exception("Accepted an invalid update manifest");
+        }
+
+        static void TestUpdates(string root)
+        {
+            byte[] fixture=File.ReadAllBytes(Path.Combine(root,"updates-v1.txt"));
+            var release=new Release(fixture);
+            if (release.Version!=new Version(0,0,1) || release.Version>=Program.CurrentRelease ||
+                !release.Asset.EndsWith("/v0.0.1/Codex-Context-Panel-Windows-x64.exe",StringComparison.Ordinal))
+                throw new Exception("Unexpected signed fixture");
+            fixture[Array.IndexOf(fixture,(byte)'1',Array.IndexOf(fixture,(byte)'\n'))]=(byte)'2';
+            Reject(fixture);
+            Reject(new byte[4097]);
+            byte[] payload=System.Text.Encoding.ASCII.GetBytes("windows fixture\n");
+            if (!release.Matches(new MemoryStream(payload))) throw new Exception("Fixture SHA-256 mismatch");
+            payload[0]++;
+            if (release.Matches(new MemoryStream(payload)) || release.Matches(new MemoryStream(new byte[1])))
+                throw new Exception("Accepted modified payload");
+            if (!Release.Allowed(new Uri(release.Asset)) || Release.Allowed(new Uri("http://github.com/")) ||
+                Release.Allowed(new Uri("https://github.com.example.org/")) || Release.Allowed(new Uri("https://github.com:444/")))
+                throw new Exception("Invalid redirect policy");
+
+            var updates=new Updates(root);
+            if (!updates.Enabled || !updates.Due(DateTime.UtcNow)) throw new Exception("Missing initial check");
+            updates.Enabled=false;
+            if (new Updates(root).Enabled || updates.Due(DateTime.UtcNow)) throw new Exception("Opt-out did not persist");
+            updates.Enabled=true;
+            File.WriteAllText(Path.Combine(root,"updates-checked"),"");
+            if (updates.Due(DateTime.UtcNow.AddHours(23)) || !updates.Due(DateTime.UtcNow.AddHours(25)))
+                throw new Exception("Unexpected update interval");
+            string old="0.0.0-ABCDEF1234567890", next="0.0.1-ABCDEF1234567890";
+            if (!Program.CanUpgrade(old,old,release.Version) || Program.CanUpgrade(old,next,release.Version) ||
+                Program.CanUpgrade(next,next,release.Version) || Program.CanUpgrade(Program.Build,Program.Build,release.Version))
+                throw new Exception("Stale installer or version regression");
+
+            string marker=Path.Combine(root,"current.txt");
+            File.WriteAllText(marker,old);
+            bool newLogin=false, newRunning=false, restored=false;
+            try {
+                Program.Activate(marker,old,next,b=>newLogin=b,delegate(bool forward) {
+                    if (forward) throw new IOException();
+                    restored=true;
+                });
+            } catch (IOException) {}
+            if (newLogin || !restored || File.ReadAllText(marker)!=old) throw new Exception("Failed update lost old panel");
+            Program.Activate(marker,old,next,b=>newLogin=b,b=>newRunning=b);
+            if (!newLogin || !newRunning || File.ReadAllText(marker)!=next) throw new Exception("Failed to activate update");
+        }
+
         internal static int Run(string root)
         {
             string log=Path.Combine(root,"test.log");
@@ -96,6 +149,8 @@ namespace ContextPanel
                 var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
                 Locator.SelfTest();
                 File.WriteAllText(log,"Summary geometry and DPI checks passed\n");
+                TestUpdates(root);
+                File.AppendAllText(log,"Signed update, tampering, opt-out, scheduling, stale installs and rollback passed\n");
                 TestWindow();
                 File.AppendAllText(log,"Live UI Automation on synthetic summary and unrelated window passed\n");
                 string installed=Path.Combine(root,"离线 测试");

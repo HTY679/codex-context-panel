@@ -4,3 +4,5 @@ vendor/** linguist-vendored
 *.png binary
 vendor/o200k_base.tiktoken -text
 *.cs text eol=lf
+
+tests/updates-v1.txt -text

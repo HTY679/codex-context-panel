@@ -88,6 +88,7 @@ def verify():
         subprocess.run([root/'probe/runtime/python.exe', '-I', '-B', '-X', 'utf8', 'summary.py', 'feed'],
                        input=b'hide\n', env=dict(env,CODEX_HOME=str(root/'empty')),cwd=root/'probe',
                        check=True,timeout=20)
+        shutil.copyfile(ROOT/'tests/updates-v1.txt', root/'updates-v1.txt')
         result = subprocess.run([EXE, '--self-test',root], env=env, cwd=root,timeout=100)
         if (root/'test.log').is_file():
             print((root/'test.log').read_text(encoding='utf-8-sig'))
