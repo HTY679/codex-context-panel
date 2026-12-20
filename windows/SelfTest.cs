@@ -122,6 +122,10 @@ namespace ContextPanel
             File.WriteAllText(Path.Combine(root,"updates-checked"),"");
             if (updates.Due(DateTime.UtcNow.AddHours(23)) || !updates.Due(DateTime.UtcNow.AddHours(25)))
                 throw new Exception("Unexpected update interval");
+            File.WriteAllText(Path.Combine(root,"updates-attempted"),Program.Build);
+            var restarted=new Updates(root);
+            if (restarted.Due(DateTime.UtcNow.AddMinutes(59)) || !restarted.Due(DateTime.UtcNow.AddMinutes(61)))
+                throw new Exception("Retry backoff was lost on rollback");
             string old="0.0.0-ABCDEF1234567890", next="0.0.1-ABCDEF1234567890";
             if (!Program.CanUpgrade(old,old,release.Version) || Program.CanUpgrade(old,next,release.Version) ||
                 Program.CanUpgrade(next,next,release.Version) || Program.CanUpgrade(Program.Build,Program.Build,release.Version))

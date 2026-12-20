@@ -102,7 +102,7 @@ namespace ContextPanel
                 try {
                     updates.Enabled=!autoUpdate.Checked;
                     autoUpdate.Checked=updates.Enabled;
-                    if (autoUpdate.Checked) updates.Check(false);
+                    if (autoUpdate.Checked) updates.Check(updates.State==UpdateState.Available);
                 } catch (Exception) {
                     MessageBox.Show(tray["无法保存更新设置。","Could not save update settings."],"Codex Context Panel");
                 }

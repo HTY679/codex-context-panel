@@ -104,7 +104,7 @@ namespace ContextPanel
     internal sealed class Updates
     {
         readonly string root;
-        readonly string disabled, checkedAt;
+        readonly string disabled, checkedAt, attemptedAt;
         volatile bool enabled;
         volatile bool stopped;
         int busy;
@@ -115,6 +115,7 @@ namespace ContextPanel
             this.root=root;
             disabled=Path.Combine(root,"updates-disabled");
             checkedAt=Path.Combine(root,"updates-checked");
+            attemptedAt=Path.Combine(root,"updates-attempted");
             enabled=!File.Exists(disabled);
         }
 
@@ -128,8 +129,15 @@ namespace ContextPanel
         }
         internal bool Due(DateTime now)
         {
+            if (!enabled) return false;
+            // Persist failed attempts across a restart, including a rollback to
+            // the previous helper. New builds check on their first launch.
+            if (File.Exists(attemptedAt) && File.ReadAllText(attemptedAt)==Program.Build) {
+                var retry=now-File.GetLastWriteTimeUtc(attemptedAt);
+                return retry.TotalHours>=1 || retry.TotalHours<0;
+            }
             var age=now-File.GetLastWriteTimeUtc(checkedAt);
-            return enabled && (age.TotalHours>=24 || age.TotalHours<0);
+            return age.TotalHours>=24 || age.TotalHours<0;
         }
         internal void Stop() { stopped=true; }
         internal void Check(bool manual)
@@ -167,6 +175,7 @@ namespace ContextPanel
         void Run()
         {
             State=UpdateState.Checking;
+            File.WriteAllText(attemptedAt,Program.Build);
             Release release;
             using (var data=new MemoryStream()) {
                 Release.Download(Release.Latest,data,4096);
@@ -174,6 +183,7 @@ namespace ContextPanel
             }
             if (release.Version<=Program.CurrentRelease) {
                 File.WriteAllText(checkedAt,"");
+                File.Delete(attemptedAt);
                 State=UpdateState.Current;
                 return;
             }
