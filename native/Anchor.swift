@@ -18,12 +18,37 @@ private func bounds(_ el:AXUIElement) -> CGRect {
     return frame
 }
 
+// Read only labels in the top of the verified Summary. Chat text and the
+// window title can be in a different language from the Codex interface.
+enum SummaryLanguage {
+    // Collapsible section headings are AXButtons in the desktop app.
+    static func labelKeys(_ role:String?) -> [String] {
+        switch role {
+        case "AXButton","AXStaticText","AXHeading": return ["AXTitle","AXValue","AXDescription"]
+        default: return []
+        }
+    }
+
+    static func english(_ heading:String) -> Bool? {
+        switch heading.trimmingCharacters(in:.whitespacesAndNewlines).lowercased() {
+        case "summary","changes","subagents","sub-agents","sub agents","sources": return true
+        case "摘要","概览","概覽","更改","變更","子智能体","子智能體","子智慧體","子代理","来源","來源": return false
+        default: return nil
+        }
+    }
+    static var systemEnglish:Bool {
+        !(Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("zh")
+    }
+}
+
 struct Anchor: Equatable {
     let native: CGRect
     let area: CGRect
     let window: CGRect
     var pet:CGRect = .zero
     var title:String = ""
+    var headingEnglish:Bool?
+    var english:Bool {headingEnglish ?? SummaryLanguage.systemEnglish}
     var preferredY:CGFloat {native.maxY+6}
     var nearPet:Bool {
         !pet.isEmpty && pet.insetBy(dx:-6,dy:-12).intersects(CGRect(x:native.minX,y:preferredY,width:native.width,height:92))
@@ -55,6 +80,43 @@ final class Locator {
     private var lastSearch=Date.distantPast
     private var mascot:AXUIElement?
     private var lastPetCheck=Date.distantPast
+    private var heading:(node:AXUIElement, key:String)?
+    private var lastHeadingCheck=Date.distantPast
+    private var lastEnglish:Bool?
+
+    private func language(_ group:AXUIElement, top:CGFloat) -> Bool? {
+        if let h=heading, let text=attr(h.node,h.key) as? String,
+           let value=SummaryLanguage.english(text) {
+            lastEnglish=value
+            return value
+        }
+        // On a locale change Electron can replace the heading altogether.
+        // Allow immediate rediscovery, then back off while it is missing.
+        if heading == nil && Date().timeIntervalSince(lastHeadingCheck)<1 {return lastEnglish}
+        heading=nil
+        lastHeadingCheck=Date()
+        var budget=28
+        func find(_ node:AXUIElement, depth:Int) -> Bool? {
+            guard depth<10, budget>0 else {return nil}
+            budget-=1
+            let frame=bounds(node)
+            if !frame.isEmpty && frame.minY>top+96 {return nil}
+            let role=attr(node,"AXRole") as? String
+            if role=="AXLink" || role=="AXTextField" || role=="AXTextArea" {return nil}
+            for key in SummaryLanguage.labelKeys(role) {
+                if let text=attr(node,key) as? String, let value=SummaryLanguage.english(text) {
+                    heading=(node,key)
+                    return value
+                }
+            }
+            for child in ((attr(node,"AXChildren") as? [AXUIElement]) ?? []).prefix(8) {
+                if let value=find(child,depth:depth+1) {return value}
+            }
+            return nil
+        }
+        if let value=find(group,depth:0) {lastEnglish=value}
+        return lastEnglish
+    }
     private func companion(_ app:AXUIElement, _ win:AXUIElement) -> CGRect {
         if let icon=mascot {
             let f=bounds(icon)
@@ -82,6 +144,7 @@ final class Locator {
     private var lastPID:pid_t = 0
     func locate(pid:pid_t) -> Anchor? {
         if pid != lastPID {
+            cached=nil; mascot=nil; lastEnglish=nil
             root = AXUIElementCreateApplication(pid)
             lastPID = pid
             if let app = root { AXUIElementSetMessagingTimeout(app,0.15) }
@@ -98,13 +161,15 @@ final class Locator {
                   (attr(group,"AXDOMClassList") as? [String])?.contains("group/summary-panel")==true,
                   attr(region,"AXSubrole") as? String=="AXLandmarkComplementary",
                   let owner=element(group,"AXWindow"), CFEqual(owner,win) else {return nil}
-            var a=Anchor(bounds(group),bounds(region),rect)
-            a?.pet=companion(app,win)
-            a?.title=attr(win,"AXTitle") as? String ?? ""
+            guard var a=Anchor(bounds(group),bounds(region),rect) else {return nil}
+            a.pet=companion(app,win)
+            a.title=attr(win,"AXTitle") as? String ?? ""
+            a.headingEnglish=language(group,top:a.native.minY)
             return a
         }
         if let pair=cached, let a=verified(pair) {return a}
         cached=nil
+        heading=nil; lastHeadingCheck=Date.distantPast
         if Date().timeIntervalSince(lastSearch)<0.8 {return nil}
         lastSearch=Date()
         // Find the landmark by class and geometry. Skip chat bodies, sidebars and text nodes.

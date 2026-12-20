@@ -1,5 +1,9 @@
 import AppKit
 
+// The installer runs before the panel has access to the Codex Summary.
+private let english = !(Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("zh")
+private func text(_ zh: String, _ en: String) -> String { english ? en : zh }
+
 private struct Installation: Decodable {
     let loaded: Bool
     let trusted: Bool?
@@ -17,7 +21,8 @@ private func installer(check: Bool) throws -> Process {
     let python = resources.appendingPathComponent("payload/scripts/runtime/bin/python3.13")
     let script = resources.appendingPathComponent("packaged_install.py")
     guard files.isExecutableFile(atPath: python.path), files.isReadableFile(atPath: script.path) else {
-        throw InstallationError(message: "安装包不完整。请重新下载并解压，再打开安装应用。")
+        throw InstallationError(message: text("安装包不完整。请重新下载并解压，再打开安装应用。",
+            "The installer is incomplete. Download the ZIP again and unzip it before opening the app."))
     }
     let child = Process()
     child.executableURL = python
@@ -26,6 +31,7 @@ private func installer(check: Bool) throws -> Process {
     let allowed = ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "__CF_USER_TEXT_ENCODING"]
     var environment = ProcessInfo.processInfo.environment.filter { allowed.contains($0.key) }
     environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    environment["CONTEXT_PANEL_LANG"] = english ? "en" : "zh"
     child.environment = environment
     child.standardInput = FileHandle.nullDevice
     return child
@@ -57,12 +63,14 @@ private func install() throws -> Installation {
     guard child.terminationStatus == 0 else {
         let detail = try lastLine(errors).trimmingCharacters(in: .whitespaces)
         throw InstallationError(message: detail.isEmpty
-            ? "安装程序意外退出。请重新下载完整安装包并重试。"
+            ? text("安装程序意外退出。请重新下载完整安装包并重试。",
+                   "The installer quit unexpectedly. Download the ZIP again and retry.")
             : String(detail.prefix(144)))
     }
     let data = Data(try lastLine(output).utf8)
     guard let state = try? JSONDecoder().decode(Installation.self, from: data), state.loaded else {
-        throw InstallationError(message: "无法确认启动助手的状态。请在当前 Mac 登录账户中重新打开安装应用。")
+        throw InstallationError(message: text("无法确认启动助手的状态。请在当前 Mac 登录账户中重新打开安装应用。",
+            "Could not verify the startup helper. Reopen the installer from your Mac account."))
     }
     return state
 }
@@ -111,7 +119,8 @@ private final class InstallerUI: NSObject, NSApplicationDelegate {
             message.widthAnchor.constraint(equalToConstant: 380),
             progress.widthAnchor.constraint(equalToConstant: 240)
         ])
-        show("sidebar.right", .controlAccentColor, "正在安装上下文面板", "正在为当前账户配置面板和启动助手…")
+        show("sidebar.right", .controlAccentColor, text("正在安装上下文面板", "Installing Context Panel"),
+             text("正在为当前账户配置面板和启动助手…", "Setting up the panel and startup helper for your account…"))
         progress.startAnimation(nil)
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -134,24 +143,26 @@ private final class InstallerUI: NSObject, NSApplicationDelegate {
         progress.stopAnimation(nil)
         progress.isHidden = true
         window.standardWindowButton(.closeButton)?.isEnabled = true
-        let done = NSButton(title: "完成", target: self, action: #selector(close))
+        let done = NSButton(title: text("完成", "Done"), target: self, action: #selector(close))
         done.keyEquivalent = "\r"
         actions.addArrangedSubview(done)
         switch result {
         case .success(let state) where state.trusted == true:
             let next = (state.client ?? 0) == 0 ? "打开 Codex，进入本地对话" : "在 Codex 中进入本地对话"
-            show("checkmark.circle.fill", .systemGreen, "上下文面板已安装",
-                 next + "，固定右侧「摘要」，点击「上下文」即可查看用量。以后会随 Codex 自动启动。")
+            show("checkmark.circle.fill", .systemGreen, text("上下文面板已安装", "Context Panel is installed"),
+                 text(next + "，固定右侧「摘要」，点击「上下文」即可查看用量。以后会随 Codex 自动启动。",
+                      "Open a local chat in Codex, pin Summary on the right, then click Context. The panel starts automatically with Codex."))
         case .success:
-            show("hand.raised.fill", .controlAccentColor, "已安装，请允许辅助功能",
-                 "打开 Codex，在辅助功能中允许「Codex 上下文助手」，让面板定位摘要。回到本地对话，固定右侧「摘要」即可查看「上下文」。")
+            show("hand.raised.fill", .controlAccentColor, text("已安装，请允许辅助功能", "Allow Accessibility access"),
+                 text("打开 Codex，在辅助功能中允许「Codex 上下文助手」，让面板定位摘要。回到本地对话，固定右侧「摘要」即可查看「上下文」。",
+                      "Open Codex and allow “Codex 上下文助手” in Accessibility so the panel can find Summary. Then pin Summary in a local chat."))
             done.keyEquivalent = "\u{1b}"
-            let settings = NSButton(title: "打开辅助功能设置", target: self, action: #selector(openSettings))
+            let settings = NSButton(title: text("打开辅助功能设置", "Open Accessibility Settings"), target: self, action: #selector(openSettings))
             settings.keyEquivalent = "\r"
             actions.addArrangedSubview(settings)
         case .failure(let error):
-            show("exclamationmark.triangle.fill", .systemOrange, "安装未完成", error.localizedDescription)
-            done.title = "关闭"
+            show("exclamationmark.triangle.fill", .systemOrange, text("安装未完成", "Installation failed"), error.localizedDescription)
+            done.title = text("关闭", "Close")
         }
         actions.isHidden = false
     }
@@ -159,7 +170,8 @@ private final class InstallerUI: NSObject, NSApplicationDelegate {
     @objc private func openSettings() {
         let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
         if !NSWorkspace.shared.open(url) {
-            message.stringValue = "请打开「系统设置 → 隐私与安全性 → 辅助功能」，允许「Codex 上下文助手」。"
+            message.stringValue = text("请打开「系统设置 → 隐私与安全性 → 辅助功能」，允许「Codex 上下文助手」。",
+                                       "In System Settings → Privacy & Security → Accessibility, allow “Codex 上下文助手”.")
         }
     }
 

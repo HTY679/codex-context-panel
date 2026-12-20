@@ -1,8 +1,22 @@
 import AppKit
 func runTests() {
+    precondition(SummaryLanguage.english(" Summary\n")==true)
+    precondition(SummaryLanguage.english("摘要")==false)
+    precondition(SummaryLanguage.labelKeys("AXButton").contains("AXTitle"))
+    precondition(SummaryLanguage.english("更改")==false && SummaryLanguage.english("Changes")==true)
+    precondition(SummaryLanguage.labelKeys("AXTextArea").isEmpty)
+    precondition(SummaryLanguage.labelKeys("AXStaticText").contains("AXValue"))
+    precondition(SummaryLanguage.english("來源")==false)
+    precondition(SummaryLanguage.english("Subagents")==true)
+    precondition(SummaryLanguage.english("Explain the Summary")==nil)
     let win=CGRect(x:0,y:33,width:1470,height:923)
     let area=CGRect(x:1170,y:79,width:300,height:877)
     let anchor=Anchor(CGRect(x:1171,y:79,width:299,height:256),area,win)!
+    var englishAnchor=anchor
+    englishAnchor.headingEnglish=true
+    precondition(englishAnchor.english && englishAnchor != anchor)
+    englishAnchor.headingEnglish=false
+    precondition(!englishAnchor.english)
     let rect=anchor.screenFrame(height:82,mainHeight:956)
     precondition(rect.minX==1185 && rect.maxY==615 && rect.width==271)
     precondition(Anchor(CGRect(x:1171,y:79,width:299,height:850),area,win)==nil)
@@ -160,6 +174,15 @@ func runTests() {
     precondition(view.layoutFor(271,306)==306 && view.activeDetail==files)
     precondition(view.row(tools).minY>previousTools.minY && view.otherRow.minY>initialOther.minY)
     precondition(view.accessibilityLabel()?.contains("DetailView.swift 3,800 tokens，占该项 95.0%")==true)
+    view.scroll=42
+    for useEnglish in [true,false] {
+        view.english=useEnglish
+        precondition(view.layoutFor(271,306)==306 && view.expanded && view.activeDetail==files)
+        precondition(view.scroll==42)
+        let label=view.accessibilityLabel() ?? ""
+        precondition(label.contains(useEnglish ? "Files read 4,000 tokens" : "读取文件 4,000 tokens"))
+        precondition(label.contains("DetailView.swift 3,800 tokens"))
+    }
     view.scroll=view.maxScroll
     tapCategory(tools,9)
     precondition(view.layoutFor(271,306)==306 && view.activeDetail==tools && !view.otherOpen)

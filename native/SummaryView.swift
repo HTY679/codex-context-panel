@@ -54,17 +54,26 @@ struct Snapshot: Decodable, Equatable {
     }
     var otherParts:[String:Int]?
     var otherFlags:[String]?
-    var otherRows:[Portion] {
+    var otherRows:[Portion] {otherRows(english:false)}
+    func otherRows(english:Bool)->[Portion] {
         guard let values=otherParts, let total=composition?["other"], total>0 else {return []}
-        let categories=[("definitions","工具定义与目录"),("skills","技能说明"),("memory","记忆摘要"),
-            ("instructions","系统与运行规则"),("workspace","项目与环境"),("agents","子智能体消息"),
-            ("summary","压缩摘要"),("unknown","未细分")]
+        let categories=[
+            ("definitions","工具定义与目录","工具定义","Tool definitions and catalog","Tool defs"),
+            ("skills","技能说明","技能说明","Skill instructions","Skills"),
+            ("memory","记忆摘要","记忆摘要","Memory summary","Memory"),
+            ("instructions","系统与运行规则","系统规则","System and runtime rules","Rules"),
+            ("workspace","项目与环境","项目与环境","Workspace and environment","Workspace"),
+            ("agents","子智能体消息","子智能体","Subagent messages","Agents"),
+            ("summary","压缩摘要","压缩摘要","Compaction summary","Summary"),
+            ("unknown","未细分","未细分","Unclassified","Unclassified")
+        ]
         var left=total, items:[Portion]=[]
-        for (key,label) in categories {
+        for (key,zh,shortZh,en,shortEn) in categories {
             guard let n=values[key], n != 0 else {continue}
             guard n>0, n<=left else {return []}
             left-=n
-            items.append(Portion(name:label,count:n,fraction:Double(n)/Double(total)))
+            items.append(Portion(name:english ? en : zh,count:n,fraction:Double(n)/Double(total),
+                                 shortName:english ? shortEn : shortZh))
         }
         return left==0 ? items : []
     }
@@ -72,6 +81,12 @@ struct Snapshot: Decodable, Equatable {
         let name:String
         let count:Int
         let fraction:Double
+        var shortName:String?
+        func label(width:CGFloat,font:NSFont)->String {
+            guard let shortName=shortName,
+                  (name as NSString).size(withAttributes:[.font:font]).width>width else {return name}
+            return shortName
+        }
         var tokens:String {count.formatted(.number.locale(Locale(identifier:"en_US")))}
         var share:String {
             if count==0 {return "0%"}
@@ -81,17 +96,22 @@ struct Snapshot: Decodable, Equatable {
             return String(format:"%.1f%%",fraction*100)
         }
     }
-    var portions:[Portion] {
+    var portions:[Portion] {portions(english:false)}
+    func portions(english:Bool)->[Portion] {
         guard let values=composition, let total=used, total>0 else {return []}
-        let categories=[("user","用户消息"),("assistant","模型回复"),("files","读取文件"),
-                        ("tools","工具调用"),("other","其他")]
+        let categories=[("user","用户消息","User messages","User"),
+                        ("assistant","模型回复","Model replies","Replies"),
+                        ("files","读取文件","Files read","Files"),
+                        ("tools","工具调用","Tool calls","Tools"),
+                        ("other","其他","Other","Other")]
         // Only compare categories with the same request's input, never with the window limit.
         var remaining=total
         var result:[Portion]=[]
-        for (key,name) in categories {
+        for (key,zh,en,shortEn) in categories {
             guard let n=values[key], n>=0, n<=remaining else {return []}
             remaining-=n
-            result.append(Portion(name:name,count:n,fraction:Double(n)/Double(total)))
+            result.append(Portion(name:english ? en : zh,count:n,fraction:Double(n)/Double(total),
+                                  shortName:english ? shortEn : nil))
         }
         return remaining==0 ? result : []
     }
@@ -103,10 +123,11 @@ struct Snapshot: Decodable, Equatable {
         guard let c=cacheCount,let n=used else {return nil}
         return n-c
     }
-    var movement:String {
+    var movement:String {movement(english:false)}
+    func movement(english:Bool)->String {
         guard let t=trend,t.count>1,let first=t.first,let last=t.last else {return ""}
         let delta=last-first
-        return delta==0 ? "持平" : (delta>0 ? "+" : "−")+number(abs(delta))
+        return delta==0 ? (english ? "No change" : "持平") : (delta>0 ? "+" : "−")+number(abs(delta))
     }
     var goals:[String]?
     var files:[String]?
@@ -127,8 +148,8 @@ struct Snapshot: Decodable, Equatable {
         guard let u=used,let c=capacity else {return nil}
         return max(0,c-u)
     }
-    var modelName:String {
-        let name = model ?? "等待用量记录"
+    func modelName(english:Bool)->String {
+        let name = model ?? (english ? "Waiting for usage" : "等待用量记录")
         return name.replacingOccurrences(of:"gpt-",with:"GPT-")
             .replacingOccurrences(of:"-astra",with:" Astra")
             .replacingOccurrences(of:"-codex",with:" Codex")
@@ -141,12 +162,14 @@ struct Snapshot: Decodable, Equatable {
         let n = String(format:"%.1f",Double(count)/scale)
         return (n.hasSuffix(".0") ? String(n.dropLast(2)) : n) + (scale>1000 ? "M" : "K")
     }
-    var counts:String {
+    func counts(english:Bool)->String {
         let times = compactions.map{String($0)} ?? "—"
+        if english {return "\(number(used)) used, \(number(remaining)) left, compactions \(times)"}
         return "已用 " + number(used) + "   ·   剩余 " + number(remaining) + "   ·   压缩 " + times + " 次"
     }
-    var exact:String {
+    func exact(english:Bool)->String {
         let counts = [used,capacity,remaining].map { $0?.formatted() ?? "—" }
+        if english {return "Last input: \(counts[0]) / \(counts[1]) tokens, about \(counts[2]) left"}
         return "最近请求输入 \(counts[0]) / \(counts[1]) tokens，预计剩余 \(counts[2])"
     }
 }
@@ -154,7 +177,9 @@ struct Snapshot: Decodable, Equatable {
 class AttachedPanel: NSPanel {
     override var canBecomeKey:Bool {false}
     override var canBecomeMain:Bool {false}
-    override func accessibilityLabel() -> String? {"上下文"}
+    override func accessibilityLabel() -> String? {
+        (contentView as? SummaryView)?.english == true ? "Context" : "上下文"
+    }
 
     func configureInput() {
         // Fully transparent pixels in a borderless window can pass events through
@@ -253,6 +278,14 @@ private struct Node {
 final class SummaryView:NSView, NSViewToolTipOwner {
     override var isFlipped:Bool {true}
     var snapshot:Snapshot?
+    var english:Bool = false {
+        didSet {
+            guard oldValue != english else {return}
+            needsLayout=true
+            needsDisplay=true
+            document.needsDisplay=true
+        }
+    }
     var expanded=false
     var selection:Int?
     var onChange:(()->Void)?
@@ -264,6 +297,7 @@ final class SummaryView:NSView, NSViewToolTipOwner {
     private let document=DetailsDocument()
     private(set) var activeDetail:Int?
     private var detailButtons:[Int:CGRect]=[:]
+    private var detailChevronX:[Int:CGFloat]=[:]
     private var compositionCenters:[CGFloat]=[]
     private var rankingBars:[(box:CGRect,fraction:Double)]=[]
     var otherOpen:Bool {activeDetail==Self.otherToggle}
@@ -315,6 +349,9 @@ final class SummaryView:NSView, NSViewToolTipOwner {
     private(set) var maxScroll:CGFloat=0
     private var header:CGFloat=90
     private var legendY:CGFloat?
+    private func legendSplit(_ width:CGFloat)->CGFloat {
+        round(width*(english && width<248 ? 0.54 : 0.51))
+    }
     private var chart:CGRect?
     private var compositionBar:CGRect?
     private var compositionRows:[Snapshot.Portion]=[]
@@ -331,8 +368,14 @@ final class SummaryView:NSView, NSViewToolTipOwner {
     private var mint:NSColor {dark ? NSColor(srgbRed:0.35,green:0.80,blue:0.69,alpha:1) : NSColor(srgbRed:0.14,green:0.65,blue:0.54,alpha:1)}
     private var narrow=false
     private var wrap=false
-    private let labels = ["任务目标","已读文件","关键决策","已完成工作","待完成工作","Git 分支"]
-    private let empty = ["还没有任务记录","未识别到文件读取记录","还没有明确的决策","尚未记录完成项","暂无已记录的待办","暂无分支"]
+    private var labels:[String] {
+        english ? ["Task goals","Files read","Key decisions","Completed work","To do","Git branches"]
+                : ["任务目标","已读文件","关键决策","已完成工作","待完成工作","Git 分支"]
+    }
+    private var empty:[String] {
+        english ? ["No tasks yet","No file reads detected","No decisions yet","No completed work yet","No tasks to do","No branches"]
+                : ["还没有任务记录","未识别到文件读取记录","还没有明确的决策","尚未记录完成项","暂无已记录的待办","暂无分支"]
+    }
     private let symbols = ["scope","doc","arrow.triangle.branch","checkmark.circle","circle.dashed","point.3.connected.trianglepath.dotted"]
     private var hot:Int = -2
     private var tracking:NSTrackingArea?
@@ -421,14 +464,14 @@ final class SummaryView:NSView, NSViewToolTipOwner {
         narrow = available < desiredHeight
         header = narrow ? 30 : desiredHeight
         lines=[];panels=[];titleLines=[];legendY=nil;chart=nil;maxScroll=0
-        compositionBar=nil; detailButtons=[:]; compositionCenters=[]; rankingBars=[]; nodes=[]
+        compositionBar=nil; detailButtons=[:]; detailChevronX=[:]; compositionCenters=[]; rankingBars=[]; nodes=[]
         if selection==5 && data.git==nil {selection=nil}
-        compositionRows=expanded && !narrow && available>=header+50 ? data.portions : []
+        compositionRows=expanded && !narrow && available>=header+50 ? data.portions(english:english) : []
         let detailRows:[Snapshot.Portion]
         switch activeDetail {
         case Self.filesToggle: detailRows=data.fileRows
         case Self.toolsToggle: detailRows=data.toolRows
-        case Self.otherToggle: detailRows=data.otherRows
+        case Self.otherToggle: detailRows=data.otherRows(english:english)
         default: detailRows=[]
         }
         let font = NSFont.systemFont(ofSize:13)
@@ -436,14 +479,18 @@ final class SummaryView:NSView, NSViewToolTipOwner {
         let number = NSFont.monospacedDigitSystemFont(ofSize:13,weight:.regular)
         let left:CGFloat=6, inset:CGFloat=34
         let right=width-9
-        titleLines.append(Line(text:"上下文",box:CGRect(x:left,y:5,width:66,height:21),font:font))
+        let title=english ? "Context" : "上下文"
+        let model=data.modelName(english:english)
+        let remaining=data.number(data.remaining)
+        let leftText=english ? "\(remaining) left" : "剩余 \(remaining)"
+        titleLines.append(Line(text:title,box:CGRect(x:left,y:5,width:66,height:21),font:font))
         if narrow {
-            titleLines.append(Line(text:data.percent+"  ·  剩余 "+data.number(data.remaining),box:CGRect(x:left+60,y:5,width:width-75,height:22),font:secondary,primary:true,align:.right))
+            titleLines.append(Line(text:data.percent+" · "+leftText,box:CGRect(x:left+60,y:5,width:width-75,height:22),font:secondary,primary:true,align:.right))
         } else {
             let modelLimit = wrap ? 148 : right-76
             let modelX:CGFloat = wrap ? left : right-modelLimit
             let modelY:CGFloat = wrap ? 30 : 5
-            titleLines.append(Line(text:data.modelName,box:CGRect(x:modelX,y:modelY,width:modelLimit,height:20),
+            titleLines.append(Line(text:model,box:CGRect(x:modelX,y:modelY,width:modelLimit,height:20),
                                    font:secondary,align:wrap ? .left : .right))
             let usedText=data.number(data.used)
             let usedFont=NSFont.monospacedDigitSystemFont(ofSize:wrap ? 13 : 15,weight:.medium)
@@ -460,42 +507,56 @@ final class SummaryView:NSView, NSViewToolTipOwner {
             }
             titleLines.append(Line(text:data.percent,box:CGRect(x:valueRight-57,y:valueY+1,width:57,height:20),font:number,primary:true,align:.right))
             let times = data.compactions.map{String($0)} ?? "—"
-            titleLines.append(Line(text:"剩余 "+data.number(data.remaining),box:CGRect(x:left,y:header-23,width:110,height:20),font:secondary))
-            titleLines.append(Line(text:"压缩 "+times+" 次",box:CGRect(x:right-80,y:header-23,width:80,height:20),font:secondary,align:.right))
+            let compact=english ? "\(times) \(data.compactions==1 ? "compaction" : "compactions")" : "压缩 \(times) 次"
+            let compactWidth:CGFloat=english ? min(112,right-left-78) : 80
+            titleLines.append(Line(text:leftText,box:CGRect(x:left,y:header-23,width:right-left-compactWidth,height:20),font:secondary))
+            titleLines.append(Line(text:compact,box:CGRect(x:right-compactWidth,y:header-23,width:compactWidth,height:20),font:secondary,align:.right))
         }
-        var description = data.modelName + "，上下文 " + data.percent + "，" + data.counts
+        let comma=english ? ", " : "，"
+        let cacheText=(english ? "Cached " : "缓存 ")+data.number(data.cacheCount)
+        let inputText=(english ? "New input " : "新输入 ")+data.number(data.freshCount)
+        let movement=data.movement(english:english)
+        var description=model+comma+title+" "+data.percent+comma+data.counts(english:english)
         if expanded {
-            if let cached=data.cacheCount {
-                description += "，缓存 "+data.number(cached)+"，新输入 "+data.number(data.freshCount)
-            }
+            if data.cacheCount != nil {description += comma+cacheText+comma+inputText}
             if !compositionRows.isEmpty {
-                description += "，上下文组成估算"
+                description += comma+(english ? "Context breakdown (estimated)" : "上下文组成估算")
                 for (i,row) in compositionRows.enumerated() {
-                    description += "，"+row.name+" "+row.tokens+" tokens，占 "+row.share
+                    description += comma+row.name+" "+row.tokens+" tokens"+(english ? ", " : "，占 ")+row.share
                     if let id=Self.detailIDs[i],activeDetail==id {
-                        if detailRows.isEmpty {description += "，"+emptyDetail(id,row.count)}
+                        if detailRows.isEmpty {description += comma+emptyDetail(id,row.count)}
                         for part in detailRows {
-                            description += "，"+part.name+" "+part.tokens+" tokens，占该项 "+part.share
+                            description += comma+part.name+" "+part.tokens+" tokens"
+                            description += english ? ", \(part.share) of \(row.name)" : "，占该项 \(part.share)"
                         }
                     }
                 }
             }
             if let index=selection, labels.indices.contains(index) {
-                description += "，"+labels[index]
-                for text in data.rows[index] {description += "，"+text}
+                description += comma+labels[index]
+                for text in data.rows[index] {description += comma+text}
             }
             if let t=data.trend,t.count>1 {
-                description += "，最近 "+String(t.count)+" 次请求的用量变化 "+data.movement
+                description += english ? ", Change over the last \(t.count) requests: \(movement)"
+                                       : "，最近 \(t.count) 次请求的用量变化 \(movement)"
             }
         }
         setAccessibilityElement(true)
         setAccessibilityLabel(description)
         setAccessibilityRole(.button)
-        var tip = data.exact + (data.cacheCount == nil ? "" : "。缓存 "+data.number(data.cacheCount)+"，新输入 "+data.number(data.freshCount)) + "。按本地会话记录估算。"
+        var tip = data.exact(english:english)
+        if data.cacheCount != nil {tip += (english ? ". " : "。")+cacheText+comma+inputText}
+        tip += english ? ". Estimated from local session logs." : "。按本地会话记录估算。"
         if !compositionRows.isEmpty {
-            tip += "\n各项占最近输入的比例，含缓存。模型回复只计已进入输入的部分。"
-            tip += "\n能识别的文件正文单列，混合命令输出计入工具调用。"
-            tip += "\n点击读取文件、工具调用或其他查看明细。子项占比按各自分类计算。"
+            if english {
+                tip += "\nShares refer to the last input, including cached tokens. Only replies included in that input count."
+                tip += "\nFile contents are counted separately when identifiable. Mixed command output counts under Tool calls."
+                tip += "\nClick Files read, Tool calls or Other for details. Each share is relative to its category."
+            } else {
+                tip += "\n各项占最近输入的比例，含缓存。模型回复只计已进入输入的部分。"
+                tip += "\n能识别的文件正文单列，混合命令输出计入工具调用。"
+                tip += "\n点击读取文件、工具调用或其他查看明细。子项占比按各自分类计算。"
+            }
         }
         setHint(tip,width)
         if !expanded || narrow || available < header+50 {
@@ -506,9 +567,12 @@ final class SummaryView:NSView, NSViewToolTipOwner {
         var y=header+2
         if data.cacheCount != nil && width >= 184 {
             legendY=y+8
-            let split=round(width*0.51)
-            lines.append(Line(text:"缓存 "+data.number(data.cacheCount),box:CGRect(x:18,y:y,width:split-19,height:20),font:secondary))
-            lines.append(Line(text:(width<215 ? "新增 " : "新输入 ")+data.number(data.freshCount),box:CGRect(x:split+12,y:y,width:right-split-10,height:20),font:secondary))
+            let split=legendSplit(width)
+            let legendFont=english && width<210 ? NSFont.systemFont(ofSize:11) : secondary
+            let shortInput=(english ? "New " : "新增 ")+data.number(data.freshCount)
+            let legendInput=width<(english ? 248 : 215) ? shortInput : inputText
+            lines.append(Line(text:cacheText,box:CGRect(x:18,y:y,width:split-19,height:20),font:legendFont))
+            lines.append(Line(text:legendInput,box:CGRect(x:split+12,y:y,width:right-split-10,height:20),font:legendFont))
             y+=24
         }
         if !compositionRows.isEmpty {
@@ -516,19 +580,26 @@ final class SummaryView:NSView, NSViewToolTipOwner {
             let heading=NSFont.systemFont(ofSize:12,weight:.medium)
             let digits=NSFont.monospacedDigitSystemFont(ofSize:width<210 ? 11 : 12,weight:.regular)
             let shareWidth:CGFloat=width<210 ? 44 : 53
-            let countX:CGFloat=left+74
-            lines.append(Line(text:"上下文组成",box:CGRect(x:left,y:y,width:80,height:19),font:heading,primary:true))
-            lines.append(Line(text:"估算 · tokens",box:CGRect(x:right-92,y:y,width:92,height:19),font:secondary,align:.right))
+            let countX:CGFloat=english ? min(125,right-shareWidth-55) : left+74
+            let headingText=english ? (width<210 ? "Breakdown" : "Context breakdown") : "上下文组成"
+            let unit=english ? "est. tokens" : "估算 · tokens"
+            let unitWidth:CGFloat=english ? 67 : 92
+            lines.append(Line(text:headingText,box:CGRect(x:left,y:y,width:right-left-unitWidth,height:19),font:heading,primary:true))
+            lines.append(Line(text:unit,box:CGRect(x:right-unitWidth,y:y,width:unitWidth,height:19),font:secondary,align:.right))
             compositionBar=CGRect(x:left,y:y+23,width:right-left,height:7)
             y+=38
             for (i,row) in compositionRows.enumerated() {
                 // Row positions change when an earlier category is expanded.
                 // Use the same geometry for dots, chevrons, scrolling and clicks.
                 compositionCenters.append(y+8)
+                let labelX=left+12
+                let labelWidth=countX-labelX-(Self.detailIDs[i] == nil ? 2 : 14)
+                let label=row.label(width:labelWidth,font:secondary)
                 if let id=Self.detailIDs[i] {
                     detailButtons[id]=CGRect(x:0,y:y-2,width:width,height:compositionRowHeight)
+                    detailChevronX[id]=labelX+ceil((label as NSString).size(withAttributes:[.font:secondary]).width)+7
                 }
-                lines.append(Line(text:row.name,box:CGRect(x:left+12,y:y,width:51,height:19),font:secondary))
+                lines.append(Line(text:label,box:CGRect(x:labelX,y:y,width:labelWidth,height:19),font:secondary))
                 let tokenBox=CGRect(x:countX,y:y,width:right-shareWidth-countX-4,height:19)
                 let fits=(row.tokens as NSString).size(withAttributes:[.font:digits]).width<=tokenBox.width
                 let countFont=fits ? digits : NSFont.monospacedDigitSystemFont(ofSize:10,weight:.regular)
@@ -550,8 +621,9 @@ final class SummaryView:NSView, NSViewToolTipOwner {
         }
         if let values=data.trend, values.count>=2 {
             let count=values.count
-            lines.append(Line(text:"最近 "+String(count)+" 次请求",box:CGRect(x:left,y:y+3,width:114,height:20),font:secondary))
-            lines.append(Line(text:data.movement,box:CGRect(x:right-65,y:y+3,width:65,height:20),font:secondary,align:.right))
+            let trendLabel=english ? "Last \(count) requests" : "最近 \(count) 次请求"
+            lines.append(Line(text:trendLabel,box:CGRect(x:left,y:y+3,width:right-left-65,height:20),font:secondary))
+            lines.append(Line(text:movement,box:CGRect(x:right-65,y:y+3,width:65,height:20),font:secondary,align:.right))
             chart=CGRect(x:left+2,y:y+28,width:right-left-4,height:30)
             y+=71
         }
@@ -563,7 +635,7 @@ final class SummaryView:NSView, NSViewToolTipOwner {
             }
             panels.append(CGRect(x:0,y:y,width:width,height:30))
             let value = i==5 ? data.git?.current ?? "" : String(groups[i].count)
-            let cap = i==5 ? max(50,right-inset-80) : 36
+            let cap = i==5 ? max(44,right-inset-(english ? 102 : 80)) : (english ? 24 : 36)
             lines.append(Line(text:label,box:CGRect(x:inset,y:y+6,width:right-inset-20-cap,height:22),font:font,primary:true))
             lines.append(Line(text:value,box:CGRect(x:right-16-cap,y:y+7,width:cap,height:22),font:secondary,align:.right))
             y+=30
@@ -655,7 +727,7 @@ final class SummaryView:NSView, NSViewToolTipOwner {
         shift.concat()
         if let button=detailButtons[hot] {pill(button)}
         if let cy=legendY {
-            for (x,color) in [(CGFloat(6),blue),(round(bounds.width*0.51),mint)] {
+            for (x,color) in [(CGFloat(6),blue),(legendSplit(bounds.width),mint)] {
                 color.setFill()
                 NSBezierPath(roundedRect:CGRect(x:x,y:cy-3,width:6,height:6),xRadius:1.6,yRadius:1.6).fill()
             }
@@ -700,8 +772,9 @@ final class SummaryView:NSView, NSViewToolTipOwner {
             blue.setFill();NSBezierPath(ovalIn:CGRect(x:end.x-2,y:end.y-2,width:4,height:4)).fill()
         }
         for (id,rect) in detailButtons where rect.intersects(visible) {
-            icon(activeDetail==id ? "chevron.down":"chevron.right",
-                 x:id==Self.otherToggle ? 52 : 74,y:rect.midY,size:9)
+            if let x=detailChevronX[id] {
+                icon(activeDetail==id ? "chevron.down":"chevron.right",x:x,y:rect.midY,size:9)
+            }
         }
         if !rankingBars.isEmpty {
             let color=portionColors[activeDetail==Self.filesToggle ? 2:3]
@@ -738,6 +811,12 @@ private extension SummaryView {
         return y+line.box.height
     }
     func emptyDetail(_ id:Int,_ total:Int)->String {
+        if english {
+            if total>0 {return "No verifiable breakdown for this input."}
+            if id==Self.filesToggle {return "No file contents detected in this input."}
+            if id==Self.toolsToggle {return "No tool calls in this input."}
+            return "No other tokens in this input."
+        }
         if total>0 {return "本次输入暂无可核对的明细。"}
         if id==Self.filesToggle {return "本次输入没有可识别的文件正文。"}
         if id==Self.toolsToggle {return "本次输入没有工具调用记录。"}
@@ -755,9 +834,11 @@ private extension SummaryView {
         // line and keep its two values aligned on the line immediately below.
         let stacked=rows.contains { ($0.name as NSString).size(withAttributes:[.font:font]).width > nameRight-x }
         var y=start+3
-        lines.append(Line(text:files ? "文件明细" : "工具明细",box:CGRect(x:x,y:y,width:nameRight-x,height:17),font:font))
+        let heading=english ? (files ? "File" : "Tool") : (files ? "文件明细" : "工具明细")
+        let share=english ? "Share" : (files ? "占文件" : "占工具")
+        lines.append(Line(text:heading,box:CGRect(x:x,y:y,width:nameRight-x,height:17),font:font))
         lines.append(Line(text:"tokens",box:CGRect(x:tokenX,y:y,width:tokenWidth,height:17),font:font,align:.right))
-        lines.append(Line(text:files ? "占文件" : "占工具",box:CGRect(x:right-shareWidth,y:y,width:shareWidth,height:17),font:font,align:.right))
+        lines.append(Line(text:share,box:CGRect(x:right-shareWidth,y:y,width:shareWidth,height:17),font:font,align:.right))
         y+=20
         for row in rows {
             let bottom=paragraph(row.name,x:x,y:y,right:stacked ? right : nameRight,small:true)
@@ -780,14 +861,13 @@ private extension SummaryView {
         let x:CGFloat=19
         let share:CGFloat=right<210 ? 42 : 54
         let tokenWidth:CGFloat=right<210 ? 54 : 68
-        lines.append(Line(text:"其他明细",box:CGRect(x:x,y:y,width:92,height:17),font:small))
-        lines.append(Line(text:"占其他",box:CGRect(x:right-50,y:y,width:50,height:17),font:small,align:.right))
+        lines.append(Line(text:english ? "Other details" : "其他明细",box:CGRect(x:x,y:y,width:92,height:17),font:small))
+        lines.append(Line(text:english ? "Share" : "占其他",box:CGRect(x:right-50,y:y,width:50,height:17),font:small,align:.right))
         y+=19
         for row in rows {
             let available=right-x-share-tokenWidth-3
-            let short=["工具定义与目录":"工具定义","系统与运行规则":"系统规则","子智能体消息":"子智能体"]
-            let name=available<81 ? short[row.name] ?? row.name : row.name
             let font=NSFont.systemFont(ofSize:available<70 ? 10.5:11.5)
+            let name=row.label(width:available,font:font)
             lines.append(Line(text:name,box:CGRect(x:x,y:y,width:available,height:18),font:font))
             lines.append(Line(text:row.tokens,box:CGRect(x:right-share-tokenWidth-2,y:y,width:tokenWidth,height:18),
                               font:digits,primary:true,align:.right))
@@ -796,11 +876,19 @@ private extension SummaryView {
         }
         let flags=data.otherFlags ?? []
         if flags.contains("adjusted") {
-            y=paragraph("估算合计偏高，已按比例调整。",x:x,y:y+2,right:right,small:true)
+            let note=english ? "Estimates were scaled down to match the total." : "估算合计偏高，已按比例调整。"
+            y=paragraph(note,x:x,y:y+2,right:right,small:true)
         } else if data.otherParts?["unknown"] != nil {
-            let sources=[("images","图片"),("compacted","压缩摘要")].compactMap{flags.contains($0.0) ? $0.1 : nil}
-            let note=sources.isEmpty ? "未细分含格式开销和估算误差。" :
-                sources.joined(separator:"、")+"等没有独立计数，计入未细分。"
+            let sources=[("images","图片","images"),("compacted","压缩摘要","compaction summaries")]
+                .filter{flags.contains($0.0)}.map{english ? $0.2 : $0.1}
+            let note:String
+            if english {
+                note=sources.isEmpty ? "Unclassified tokens include formatting overhead and estimation errors." :
+                    "Unclassified tokens include \(sources.joined(separator:" and ")), which have no separate count."
+            } else {
+                note=sources.isEmpty ? "未细分含格式开销和估算误差。" :
+                    sources.joined(separator:"、")+"等没有独立计数，计入未细分。"
+            }
             y=paragraph(note,x:x,y:y+2,right:right,small:true)
         }
         return y+3
@@ -854,7 +942,7 @@ private extension SummaryView {
                 if let j=previousRoot {nodes[j].stem=y+7}
                 previousRoot=nodes.count
                 nodes.append(Node(x:14,y:y+7,style:1))
-                y=paragraph(parent.isEmpty ? "当前任务" : parent,x:30,y:y,right:right,primary:true)+6
+                y=paragraph(parent.isEmpty ? (english ? "Current task" : "当前任务") : parent,x:30,y:y,right:right,primary:true)+6
                 lastChild=nil
                 lastParent=parent
             }
@@ -878,12 +966,16 @@ private extension SummaryView {
         }
         for entry in repo.branches {
             nodes.append(Node(x:15,y:y+7,style:entry.current ? 3:0))
-            let note=entry.current ? "当前" : (entry.remote ? "远端" : "本地")
-            lines.append(Line(text:note,box:CGRect(x:right-33,y:y,width:33,height:18),font:.systemFont(ofSize:11),align:.right))
-            y=paragraph(entry.name,x:30,y:y,right:right-38,primary:entry.current)+6
+            let note=english ? (entry.current ? "Current" : (entry.remote ? "Remote" : "Local"))
+                             : (entry.current ? "当前" : (entry.remote ? "远端" : "本地"))
+            let tagWidth:CGFloat=english ? 46 : 33
+            lines.append(Line(text:note,box:CGRect(x:right-tagWidth,y:y,width:tagWidth,height:18),font:.systemFont(ofSize:11),align:.right))
+            y=paragraph(entry.name,x:30,y:y,right:right-tagWidth-5,primary:entry.current)+6
         }
         if repo.total>repo.branches.count {
-            y=paragraph("另有 "+String(repo.total-repo.branches.count)+" 个分支",x:30,y:y,right:right,small:true)+2
+            let more=repo.total-repo.branches.count
+            let note=english ? "\(more) more \(more==1 ? "branch" : "branches")" : "另有 \(more) 个分支"
+            y=paragraph(note,x:30,y:y,right:right,small:true)+2
         }
         return y
     }

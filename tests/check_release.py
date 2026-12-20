@@ -46,8 +46,11 @@ def check_feed(home, scripts):
     title = base64.b64encode('示例'.encode()).decode()
     reply = subprocess.check_output([scripts/'runtime/bin/python3.13', '-I', '-B',
                                     scripts/'summary.py', 'feed'], text=True,
-                                    input=('details '+title+'\n')*2, timeout=15)
-    data = json.loads(reply.splitlines()[-1])
+                                    input=''.join(cmd+' '+title+'\n' for cmd in
+                                                  ('details','details','stats-en','details-en','details')), timeout=15)
+    _, zh, stats, en, data = map(json.loads,reply.splitlines())
+    assert stats['serial'] == en['serial'] == zh['serial'] == data['serial']
+    assert en['composition'] == data['composition'] and en['fileParts'] == data['fileParts']
     assert data['used'] == 800 and data['composition']['files'] == 5, data
     assert [row['tokens'] for row in data['fileParts']] == [3, 2], data
     assert [r['name'] for r in data['toolParts']] == ['read_file','search'], data

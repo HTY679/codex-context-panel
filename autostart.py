@@ -39,18 +39,25 @@ def unload():
     STATE.unlink(missing_ok=True)
     PROMPT.unlink(missing_ok=True)
 
+def install_text(zh, en):
+    # Set by the native installer according to the macOS display language.
+    return en if os.environ.get('CONTEXT_PANEL_LANG') == 'en' else zh
+
 def check_existing():
     if JOB.is_symlink() or (JOB.exists() and plistlib.loads(JOB.read_bytes()).get("ProgramArguments")!=[str(BIN)]):
-        raise SystemExit("已有同名后台任务，保留原件。")
+        raise SystemExit(install_text("已有同名后台任务，保留原件。",
+            "A different background task uses the same name. It was left untouched."))
     if APP.is_symlink() or (APP.exists() and (not BIN.is_file() or
        plistlib.loads((APP/"Contents/Info.plist").read_bytes()).get("CFBundleIdentifier")!=LABEL)):
-        raise SystemExit("已有同名应用，保留原件。")
+        raise SystemExit(install_text("已有同名应用，保留原件。",
+            "A different app uses the same name. It was left untouched."))
 
 def build():
     source=ROOT/"native/AutoStart.swift"
     if not source.is_file():
         if BIN.is_file():return
-        raise SystemExit("未安装启动助手。")
+        raise SystemExit(install_text("未安装启动助手。",
+            "The startup helper is missing."))
     APP.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=APP.parent,prefix=".codex-summary-") as tmp:
         bundle=Path(tmp)/APP.name

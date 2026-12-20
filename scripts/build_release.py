@@ -12,7 +12,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'build'
 DIST = ROOT / 'dist'
-VERSION = '1.3.0'
+VERSION = '1.4.0'
 LABEL = 'local.codex.context-panel.autostart'
 APP = 'Codex Context Panel.app'
 HELPER = 'Codex 上下文助手.app'
@@ -110,7 +110,7 @@ def sign(target, label):
 
 def bundle(app, exe, identifier, **extra):
     info = dict(CFBundleExecutable=exe, CFBundleName=app.stem,
-                CFBundleIdentifier=identifier, CFBundlePackageType='APPL', CFBundleVersion='130',
+                CFBundleIdentifier=identifier, CFBundlePackageType='APPL', CFBundleVersion='140',
                 CFBundleShortVersionString=VERSION, LSMinimumSystemVersion='13.0', **extra)
     write(app/'Contents/Info.plist', plistlib.dumps(info))
     binary = app/'Contents/MacOS'/exe
@@ -136,7 +136,11 @@ def assemble(src, app):
     observer = bundle(helper, BINARY, LABEL, LSUIElement=True,
                       NSAccessibilityUsageDescription='在 Codex 的摘要区域定位并显示本地上下文用量。')
     ui = bundle(app, 'InstallPanel', 'local.codex.context-panel.installer',
-                CFBundleDisplayName='安装 Codex 上下文面板', CFBundleIconFile='Panel.icns')
+                CFBundleDisplayName='Install Codex Context Panel', CFBundleIconFile='Panel.icns',
+                CFBundleDevelopmentRegion='en')
+    for locale, title in [('en', 'Install Codex Context Panel'), ('zh-Hans', '安装 Codex 上下文面板'),
+                          ('zh-Hant', '安裝 Codex 上下文面板')]:
+        write(res/(locale+'.lproj')/'InfoPlist.strings', plistlib.dumps({'CFBundleDisplayName': title}))
     swift = ['/usr/bin/swiftc', '-O', '-target', 'arm64-apple-macosx13.0']
     for target, files in [(observer, ['-D', 'PACKAGED', 'native/AutoStart.swift']),
                           (scripts/'ContextSummary', ['native/'+n for n in NATIVE]),

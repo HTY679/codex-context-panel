@@ -5,6 +5,7 @@ let input=FileHandle.standardInput.readDataToEndOfFile()
 let data=try JSONDecoder().decode(Snapshot.self,from:input)
 func render(_ width:CGFloat,_ desired:CGFloat,_ expanded:Bool,_ dark:Bool,_ name:String,_ detail:Int?=nil,_ height:CGFloat=620) throws {
     let view=SummaryView(frame:.zero)
+    view.english=name.hasSuffix("-en")
     view.appearance=NSAppearance(named:dark ? .darkAqua : .aqua)
     view.snapshot=data
     view.expanded=expanded
@@ -69,3 +70,7 @@ try render(271,90,true,false,"分支示例",5,258)
 try render(271,90,true,false,"读取文件排行",SummaryView.filesToggle,940)
 try render(271,90,true,false,"工具调用排行",SummaryView.toolsToggle,940)
 try render(202,90,true,true,"窄栏工具排行",SummaryView.toolsToggle,724)
+try render(271,90,true,false,"mac-files-en",SummaryView.filesToggle,940)
+try render(271,90,true,false,"mac-tools-en",SummaryView.toolsToggle,940)
+try render(271,90,true,false,"mac-other-en",SummaryView.otherToggle,681)
+try render(202,90,true,true,"mac-narrow-en",SummaryView.toolsToggle,724)

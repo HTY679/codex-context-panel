@@ -84,6 +84,8 @@ final class Controller:NSObject {
             status["scroll"]=Int(view.scroll.rounded())
             status["scrollMax"]=Int(view.maxScroll.rounded())
             status["wheelEvents"]=view.wheelEvents
+            status["language"]=view.english ? "en" : "zh"
+            status["languageSource"]=a.headingEnglish == nil ? "system" : "summary"
             status["scrollbar"] = !view.rail.isHidden
         }
         if let out=try? JSONSerialization.data(withJSONObject:status) {
@@ -161,7 +163,7 @@ final class Controller:NSObject {
             var data:Snapshot?
             if let a=position {
                 let title = Data(a.title.utf8).base64EncodedString()
-                data=feed.request((details ? "details ":"stats ")+title)
+                data=feed.request((details ? "details":"stats") + (a.english ? "-en ":" ") + title)
             }
             else if sent {_=feed.request("hide")}
             let snapshot=data
@@ -176,7 +178,7 @@ final class Controller:NSObject {
                     report("attached")
                     return
                 }
-                last=anchor;view.snapshot=snap;render()
+                last=anchor;view.english=anchor.english;view.snapshot=snap;render()
             }
         }
     }
