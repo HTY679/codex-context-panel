@@ -2,7 +2,7 @@ name: Windows standalone
 on:
   workflow_dispatch:
   push:
-    branches: [main, codex/compact-releases]
+    branches: [main, codex/compact-releases, codex/follow-codex-language]
     paths:
       - 'windows/**'
       - '*.py'
@@ -10,6 +10,7 @@ on:
       - 'scripts/runtime_files.py'
       - 'scripts/pack_vocab.py'
       - 'tests/test_windows_data.py'
+      - 'tests/test_localized_feed.py'
       - 'tests/preview/demo.json'
       - '.github/workflows/windows.yml'
 permissions:

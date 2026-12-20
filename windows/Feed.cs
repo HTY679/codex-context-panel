@@ -36,8 +36,8 @@ namespace ContextPanel
             input.Write(data,0,data.Length);
             input.Flush();
             var response=child.StandardOutput.ReadLineAsync();
-            if (!response.Wait(12000)) throw new TimeoutException("会话读取超时。");
-            if (response.Result==null || response.Result.Length>4194304) throw new IOException("内置运行环境未能读取会话。");
+            if (!response.Wait(12000)) throw new TimeoutException(UiText.SystemText("会话读取超时。","Reading the conversation timed out."));
+            if (response.Result==null || response.Result.Length>4194304) throw new IOException(UiText.SystemText("内置运行环境未能读取会话。","The bundled reader could not load the conversation."));
             return response.Result;
         }
 
@@ -45,13 +45,14 @@ namespace ContextPanel
         {
             return new JavaScriptSerializer {MaxJsonLength=4194304}.DeserializeObject(data) as Json;
         }
-        internal Json Query(bool expanded, string title)
+        internal Json Query(bool expanded, string title, bool english)
         {
-            return Parse(Send((expanded?"details ":"stats ")+Convert.ToBase64String(Utf8.GetBytes(title))));
+            var command=(expanded?"details":"stats")+(english?"-en ":" ");
+            return Parse(Send(command+Convert.ToBase64String(Utf8.GetBytes(title))));
         }
         internal void Check()
         {
-            if (Send("hide")!="{}") throw new IOException("内置运行环境自检失败。");
+            if (Send("hide")!="{}") throw new IOException(UiText.SystemText("内置运行环境自检失败。","The bundled runtime failed its self-test."));
         }
         public void Dispose()
         {

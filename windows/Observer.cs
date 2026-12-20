@@ -54,6 +54,10 @@ namespace ContextPanel
         readonly Forms.NotifyIcon icon = new Forms.NotifyIcon();
         readonly Forms.ContextMenuStrip menu = new Forms.ContextMenuStrip();
         readonly Forms.ToolStripMenuItem status = new Forms.ToolStripMenuItem();
+        readonly Forms.ToolStripMenuItem help = new Forms.ToolStripMenuItem();
+        readonly Forms.ToolStripMenuItem login = new Forms.ToolStripMenuItem();
+        readonly Forms.ToolStripMenuItem exit = new Forms.ToolStripMenuItem();
+        UiText tray;
         readonly DispatcherTimer timer = new DispatcherTimer();
         readonly EventWaitHandle quit;
         readonly AutoResetEvent wake = new AutoResetEvent(false);
@@ -69,18 +73,20 @@ namespace ContextPanel
             this.quit=quit;
             status.Enabled=false;
             menu.Items.Add(status);
-            menu.Items.Add("使用说明",null,delegate { Welcome(); });
-            var login=new Forms.ToolStripMenuItem("登录 Windows 时启动助手") { Checked=Program.AutoStart };
+            help.Click+=delegate { Welcome(); };
+            menu.Items.Add(help);
+            login.Checked=Program.AutoStart;
             login.Click+=delegate {
-                try { Program.AutoStart=!login.Checked; login.Checked=Program.AutoStart; }
-                catch(Exception e) {MessageBox.Show(e.Message,"未能更改启动项");}
+                try { Program.SetAutoStart(!login.Checked,tray); login.Checked=Program.AutoStart; }
+                catch(Exception e) {MessageBox.Show(e.Message,tray["未能更改启动项","Could not change startup settings"]);}
             };
             menu.Items.Add(login);
-            menu.Items.Add("退出",null,delegate { app.Shutdown(); });
+            exit.Click+=delegate { app.Shutdown(); };
+            menu.Items.Add(exit);
             icon.Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
             icon.ContextMenuStrip=menu;
             icon.DoubleClick+=delegate { Welcome(); };
-            SetStatus("等待 Codex 桌面端");
+            SetStatus(UiText.Default,UiText.SystemText("等待 Codex 桌面端","Waiting for Codex desktop"));
             icon.Visible=true;
             panel.ExpansionChanged+=delegate { expanded=panel.Expanded; wake.Set(); };
             timer.Interval=TimeSpan.FromMilliseconds(140);
@@ -98,13 +104,22 @@ namespace ContextPanel
         }
         void Welcome()
         {
-            MessageBox.Show("面板已在系统托盘运行。\n\n打开 Codex 桌面端的本地对话，固定右侧「摘要」，在下方点击「上下文」。请给面板留出显示空间。\n\n右键托盘图标可查看状态、管理登录启动或退出。面板只读取本机记录。\n\n"+status.Text,"Codex Context Panel");
+            MessageBox.Show(tray[
+                "面板已在系统托盘运行。\n\n打开 Codex 桌面端的本地对话，固定右侧「摘要」，在下方点击「上下文」。请给面板留出显示空间。\n\n右键托盘图标可查看状态、管理登录启动或退出。面板只读取本机记录。",
+                "Context Panel is running in the system tray.\n\nOpen a local chat in Codex desktop, pin Summary on the right and click Context below it. Leave space for the panel.\n\nRight-click the tray icon to check status, manage startup or quit. The panel reads only local records."
+            ]+"\n\n"+status.Text,"Codex Context Panel");
         }
-        void SetStatus(string message)
+        void SetStatus(UiText ui, string message)
         {
-            if (status.Text==message) return;
+            if (tray==ui && status.Text==message) return;
+            if (tray!=ui) {
+                tray=ui;
+                help.Text=ui["使用说明","How to use"];
+                login.Text=ui["登录 Windows 时启动助手","Start at sign-in"];
+                exit.Text=ui["退出","Quit"];
+            }
             status.Text=message;
-            icon.Text="上下文面板 · "+message;
+            icon.Text=ui["上下文面板 · ","Context Panel · "]+message;
         }
         void Hide()
         {
@@ -113,54 +128,59 @@ namespace ContextPanel
             expanded=false;
             panel.ResetPanel();
         }
-        void Report(string message)
+        void Report(UiText ui, string message)
         {
             if (stopping) return;
             app.Dispatcher.BeginInvoke(new Action(delegate {
                 if (displayed!=null) Hide();
-                SetStatus(message);
+                SetStatus(ui,message);
             }));
         }
-        void Show(Client client, Anchor anchor, Json data, bool details)
+        void Show(Client client, Anchor anchor, Json data, bool details, UiText ui)
         {
             if (stopping) return;
             app.Dispatcher.BeginInvoke(new Action(delegate {
                 if (stopping || !client.Current() || details!=expanded) return;
                 if (displayed!=null && (displayed.Handle!=client.Handle || displayed.Title!=client.Title)) Hide();
                 panel.Place(anchor.X,anchor.Y,anchor.Width,anchor.Height);
-                panel.UpdateData(data,anchor.Dark);
+                panel.UpdateData(data,anchor.Dark,ui);
                 if (!panel.IsVisible) panel.Show();
                 displayed=client;
                 expanded=panel.Expanded;
                 lastGood=watch.ElapsedMilliseconds;
-                SetStatus("已定位右侧摘要");
+                SetStatus(ui,ui["已定位右侧摘要","Summary detected"]);
             }));
         }
         void Observe()
         {
             using (var feed=new Feed(Program.Payload)) {
                 bool bound=false;
+                UiText ui=UiText.Default;
                 long active=0;
                 while(!stopping) {
                     try {
                         Client client=Foreground();
                         Anchor anchor=client==null ? null : Locator.Find(client.Handle);
                         if (anchor==null || !client.Current()) {
-                            Report(client==null ? "等待前台 Codex 本地对话" : "请固定右侧摘要并留出空间");
+                            Report(ui,client==null ? ui["等待前台 Codex 本地对话","Bring a local Codex chat to the foreground"]
+                                                   : ui["请固定右侧摘要并留出空间","Pin Summary and leave space below"]);
                             if (bound) { feed.Check(); bound=false; }
                             if (watch.ElapsedMilliseconds-active>20000) feed.Dispose();
                         } else {
+                            // Missing labels must not switch a previously recognized UI back to Windows.
+                            if (anchor.English.HasValue) ui=UiText.For(anchor.English.Value);
                             bool details=expanded;
-                            Json data=feed.Query(details,client.Title);
+                            Json data=feed.Query(details,client.Title,ui.IsEnglish);
                             active=watch.ElapsedMilliseconds;
                             bound=true;
-                            if (data==null || !data.ContainsKey("serial")) Report("等待匹配的本地对话和用量记录");
-                            else Show(client,anchor,data,details);
+                            if (data==null || !data.ContainsKey("serial"))
+                                Report(ui,ui["等待匹配的本地对话和用量记录","Waiting for a matching chat and usage data"]);
+                            else Show(client,anchor,data,details,ui);
                         }
                     }
                     catch (Exception) {
                         feed.Dispose(); bound=false;
-                        Report("暂时无法读取摘要，正在重试");
+                        Report(ui,ui["暂时无法读取摘要，正在重试","Unable to read Summary. Retrying…"]);
                     }
                     wake.WaitOne(950);
                 }

@@ -8,9 +8,10 @@ from pathlib import Path
 import re
 import shlex
 
-from attribution import argument_paths, command_paths, display_paths
+from attribution import PanelLabel, argument_paths, command_paths, display_paths
 
-_UNKNOWN_TOOL = '未匹配工具'
+_UNKNOWN_TOOL = PanelLabel('未匹配工具', 'Unmatched tool')
+_UNKNOWN_FILE = PanelLabel('未识别文件', 'Unidentified file')
 _WRAPPER = 'functions.exec'
 _READERS = ('read_file', 'read_text_file', 'read_multiple_files')
 _NAME = re.compile(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,175}')
@@ -152,7 +153,7 @@ def _rank(counter,budget):
         return []
     labels=sorted(k for k,v in counter.items() if v>0)
     if not labels:
-        return [dict(name='未细分',tokens=budget)]
+        return [dict(name=PanelLabel('未细分', 'Unattributed'),tokens=budget)]
     shares=_allocate([counter[label] for label in labels],budget)
     pairs=sorted(zip(labels,shares),key=lambda item:(-item[1],item[0]))
     return [dict(name=name,tokens=n) for name,n in pairs if n]
@@ -162,15 +163,18 @@ def rank_details(files, tools, totals):
     names=display_paths(list(dict.fromkeys(p for paths in files for p in paths)))
     counts=Counter()
     for paths,size in files.items():
-        labels=list(dict.fromkeys(names.get(p,'未识别文件') for p in paths))
+        labels=list(dict.fromkeys(names.get(p,_UNKNOWN_FILE) for p in paths))
         if not labels:
-            label='未识别文件'
+            label=_UNKNOWN_FILE
         elif len(labels)==1:
             label=labels[0]
         else:
-            label='合并读取 · '+'、'.join(labels[:4])
+            zh='合并读取 · '+'、'.join(labels[:4])
+            en='Combined read · '+', '.join(getattr(s, 'english', s) for s in labels[:4])
             if len(labels)>4:
-                label+=' 等 '+str(len(labels))+' 个文件'
+                zh+=f' 等 {len(labels)} 个文件'
+                en+=f', … ({len(labels)} files)'
+            label=PanelLabel(zh, en)
         counts[label]+=size
     return _rank(counts,totals['files']), _rank(tools,totals['tools'])
 

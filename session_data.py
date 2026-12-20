@@ -14,6 +14,8 @@ from pathlib import Path, PureWindowsPath
 from threading import Lock
 from urllib.parse import quote, unquote
 
+from attribution import PanelLabel
+
 
 _ID = re.compile(r'[\da-fA-F]{8}(?:-[\da-fA-F]{4}){3}-[\da-fA-F]{12}')
 _MAX_LINE = 2 * 1024 * 1024
@@ -273,7 +275,7 @@ class _Timeline:
     def plan(self, done):
         for label in done:
             if label not in self.plan_done:
-                self.add('done', '计划 · ' + label)
+                self.add('done', PanelLabel('计划 · ' + label, 'Plan · ' + label))
         self.plan_done = set(done)
 
     def result(self):
@@ -377,14 +379,19 @@ class _Log:
             for change in changes:
                 name = _file(change.get('path') if isinstance(change, dict) else change)
                 if name:
-                    self._add('done', '已修改 ' + name)
+                    text = PanelLabel('已修改 ' + name, 'Modified ' + name)
+                    self._add('done', text)
                     if self.timeline and item.get('success') is not False and item.get('status', 'completed') == 'completed':
                         detail = changes[change] if isinstance(changes, dict) else change
                         kind = detail.get('kind', detail.get('type')) if isinstance(detail, dict) else None
                         if isinstance(kind, dict):
                             kind = kind.get('type')
-                        action = {'add': '已新增', 'delete': '已删除'}.get(str(kind).lower(), '已修改')
-                        self.timeline.add('done', action + ' ' + name)
+                        kind = str(kind).lower()
+                        if kind == 'add':
+                            text = PanelLabel('已新增 ' + name, 'Added ' + name)
+                        elif kind == 'delete':
+                            text = PanelLabel('已删除 ' + name, 'Deleted ' + name)
+                        self.timeline.add('done', text)
 
     def _item(self, item):
         kind = item.get('type')

@@ -9,6 +9,23 @@ import shlex
 from urllib.parse import unquote
 
 
+class PanelLabel(str):
+    """Keep generated labels distinct from literal log text in cached snapshots.
+
+    Chinese remains the default string for JSON, grouping and allocation ties.
+    """
+    def __new__(cls, zh, en):
+        label = super().__new__(cls, zh)
+        label.english = en
+        return label
+
+    def __getnewargs__(self):
+        return str(self), self.english
+
+
+_SENSITIVE_LABEL = PanelLabel('敏感文件', 'Sensitive file')
+
+
 def _path(value, cwd=''):
     if not isinstance(value, str) or not value.strip() or len(value) > 4096:
         raise ValueError
@@ -214,7 +231,7 @@ def display_paths(paths: list[str]) -> dict[str, str]:
     for path in dict.fromkeys(p for p in paths if isinstance(p, str)):
         value = unquote(path).replace('\\', '/')
         if not value.strip() or _SENSITIVE.search(value):
-            labels[path] = '敏感文件'
+            labels[path] = _SENSITIVE_LABEL
             continue
         parts = [p for p in value.split('/') if p not in ('', '.', '..', '~')]
         if parts and parts[0].endswith(':'):
@@ -222,7 +239,7 @@ def display_paths(paths: list[str]) -> dict[str, str]:
         if parts and parts[0].lower() in ('users', 'home'):
             parts = parts[2:]
         if not parts:
-            labels[path] = '敏感文件'
+            labels[path] = _SENSITIVE_LABEL
             continue
         choices[path] = ['/'.join(parts[-n:]) for n in range(1, min(len(parts), 3)+1)]
     counts = Counter(label for names in choices.values() for label in names)
@@ -235,7 +252,9 @@ def display_paths(paths: list[str]) -> dict[str, str]:
     serial = Counter()
     for path in sorted(choices):
         label = labels[path]
-        if repeated[label] > 1 or label == '敏感文件':
+        if repeated[label] > 1 or label == _SENSITIVE_LABEL:
             serial[label] += 1
             labels[path] = f'{label} · {serial[label]}'
+        elif label == _SENSITIVE_LABEL.english and _SENSITIVE_LABEL in repeated:
+            labels[path] = PanelLabel(label, f'{label} · 1')
     return labels

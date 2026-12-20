@@ -13,6 +13,7 @@ namespace ContextPanel
     {
         public int X, Y, Width, Height;
         public bool Dark;
+        public bool? English;
     }
 
     internal static class Locator
@@ -28,25 +29,28 @@ namespace ContextPanel
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
         [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
 
-        private static readonly HashSet<string> Headings = new HashSet<string>(
-            new[] { "Summary", "摘要", "概览", "概覽" }, StringComparer.OrdinalIgnoreCase);
-        private static readonly HashSet<string> Sections = new HashSet<string>(
-            new[] { "Changes", "Subagents", "Sub-agents", "Sub agents", "Sources",
-                    "更改", "变更", "變更", "子智能体", "子智能體", "子智慧體", "子代理", "来源", "來源" },
-            StringComparer.OrdinalIgnoreCase);
+        // Values identify English (true) or Chinese (false) only for native Summary labels.
+        private static readonly Dictionary<string, bool> Headings = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase) {
+            { "Summary", true }, { "摘要", false }, { "概览", false }, { "概覽", false }
+        };
+        private static readonly Dictionary<string, bool> Sections = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase) {
+            { "Changes", true }, { "Subagents", true }, { "Sub-agents", true }, { "Sub agents", true }, { "Sources", true },
+            { "更改", false }, { "变更", false }, { "變更", false }, { "子智能体", false }, { "子智能體", false },
+            { "子智慧體", false }, { "子代理", false }, { "来源", false }, { "來源", false }
+        };
 
         // Retain only the classifications and geometry, never conversation text or URLs.
         private sealed class Item
         {
             internal Rect Box;
-            internal bool Heading, Section, Marker, Layout;
+            internal bool Heading, Section, Marker, Layout, English;
 
             internal Item(Rect box, string name, string css, bool layout)
             {
                 Box = box;
                 string label = (name ?? "").Trim();
-                Heading = Headings.Contains(label);
-                Section = Sections.Contains(label);
+                Heading = Headings.TryGetValue(label, out English);
+                Section = !Heading && Sections.TryGetValue(label, out English);
                 Marker = css != null && (" " + css + " ").IndexOf(" group/summary-panel ",
                     StringComparison.Ordinal) >= 0;
                 Layout = layout;
@@ -68,6 +72,7 @@ namespace ContextPanel
             double used = zone.Top;
             double titleY = Double.PositiveInfinity, sectionY = Double.NegativeInfinity;
             bool panelClass = false;
+            bool? titleEnglish = null, sectionEnglish = null;
             foreach (Item row in rows)
             {
                 Rect b = row.Box;
@@ -81,8 +86,14 @@ namespace ContextPanel
                 if (b.Left >= zone.Left - 4 * scale && b.Left <= zone.Left + 92 * scale &&
                     b.Height <= 72 * scale)
                 {
-                    if (row.Heading && b.Top <= zone.Top + 72 * scale) titleY = Math.Min(titleY, b.Top);
-                    if (row.Section) sectionY = Math.Max(sectionY, b.Top);
+                    if (row.Heading && b.Top <= zone.Top + 72 * scale && b.Top < titleY) {
+                        titleY = b.Top;
+                        titleEnglish = row.English;
+                    }
+                    if (row.Section && b.Top > sectionY) {
+                        sectionY = b.Top;
+                        sectionEnglish = row.English;
+                    }
                 }
 
                 // Ignore tall viewport wrappers; actual controls, even unnamed ones, reserve space.
@@ -100,7 +111,7 @@ namespace ContextPanel
             int width = (int)Math.Floor(Math.Min(win.Right, zone.Right) - margin) - x;
             int height = (int)Math.Floor(bottom - 10 * scale) - y;
             if (height < 80 * scale || width < 184 * scale) return null;
-            return new Anchor { X = x, Y = y, Width = width, Height = height };
+            return new Anchor { X = x, Y = y, Width = width, Height = height, English = titleEnglish ?? sectionEnglish };
         }
 
         private static Anchor MatchPane(Rect client, Rect outer, List<Item> rows, double scale)
@@ -252,7 +263,7 @@ namespace ContextPanel
                 new Item(new Rect(-420, 241, 202, 39), "", "", false)
             };
             Anchor a = Measure(win, zone, rows, 1.5);
-            if (a == null || a.X != -429 || a.Y != 291 || a.Width != 408 || a.Height != 774)
+            if (a == null || a.English != false || a.X != -429 || a.Y != 291 || a.Width != 408 || a.Height != 774)
                 throw new InvalidOperationException("DPI and negative-origin placement");
             Anchor nested = MatchPane(win, new Rect(-910, 90, 910, 990), rows, 1.5);
             if (nested == null || nested.X != a.X || nested.Width != a.Width)
@@ -261,10 +272,23 @@ namespace ContextPanel
             if (Measure(win, zone, rows, 1.5) != null)
                 throw new InvalidOperationException("A title alone is ambiguous");
             rows.Add(new Item(new Rect(-425, 185, 160, 27), "Changes", "", false));
+            if (Measure(win, zone, rows, 1.5).English != false)
+                throw new InvalidOperationException("Summary heading takes precedence during language changes");
             rows[1] = new Item(new Rect(-425, 101, 112, 26), "Summary", "", false);
-            if (Measure(win, zone, rows, 1.5) == null ||
+            a = Measure(win, zone, rows, 1.5);
+            if (a == null || a.English != true ||
                 Measure(win, new Rect(-1400, 90, 450, 990), rows, 1.5) != null)
                 throw new InvalidOperationException("Right-edge summary matching");
+            rows[0] = new Item(zone, "", "group/summary-panel", true);
+            rows.RemoveAt(1);
+            if (Measure(win, zone, rows, 1.5).English != true)
+                throw new InvalidOperationException("English section fallback");
+            rows[2] = new Item(rows[2].Box, "來源", "", false);
+            if (Measure(win, zone, rows, 1.5).English != false)
+                throw new InvalidOperationException("Chinese section fallback");
+            rows[2] = new Item(rows[2].Box, "中文 title", "", false);
+            if (Measure(win, zone, rows, 1.5).English.HasValue)
+                throw new InvalidOperationException("Unrecognized text must not select a language");
             rows.Add(new Item(new Rect(-425, 950, 180, 52), "Latest item", "", false));
             if (Measure(win, zone, rows, 1.5) != null)
                 throw new InvalidOperationException("Insufficient room below native content");

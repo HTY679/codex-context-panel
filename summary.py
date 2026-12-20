@@ -20,6 +20,7 @@ if not WINDOWS:
 BASE = Path(__file__).resolve().parent
 ROUTE = re.compile(r"/local/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/?")
 sys.path.insert(0, str(BASE))
+from attribution import PanelLabel
 from session_data import SessionReader, local_path, readonly_uri
 from git_branches import BranchReader
 
@@ -77,6 +78,17 @@ def matches_window(home, thread, title):
         return False
 
 
+def _english(value):
+    """Project the same cached snapshot without translating literal messages or paths."""
+    if isinstance(value, PanelLabel):
+        return value.english
+    if isinstance(value, list):
+        return [_english(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _english(item) for key, item in value.items()}
+    return value
+
+
 class Feed:
     def __init__(self, home, reader=None):
         self.home, self.reader = home, reader or SessionReader(home)
@@ -86,7 +98,7 @@ class Feed:
         self.data = None
         self.at = 0
 
-    def reply(self, expanded, title):
+    def reply(self, expanded, title, *, english=False):
         current = active_id(self.home)
         if current and not matches_window(self.home, current, title):
             current = None
@@ -114,7 +126,7 @@ class Feed:
             result["trend"] = self.data.get("trend", [])
             for k in ("goals","files","decisions","done","todo"):
                 result[k] = self.data.get(k) or []
-        return result
+        return _english(result) if english and expanded else result
 
 
 def feed():
@@ -130,7 +142,8 @@ def feed():
             else:
                 kind, _, encoded = request.rstrip().partition(" ")
                 title = base64.b64decode(encoded,validate=True).decode()
-                out = source.reply(kind=="details",title)
+                out = source.reply(kind in ("details", "details-en"), title,
+                                   english=kind in ("stats-en", "details-en"))
             print(json.dumps(out,ensure_ascii=WINDOWS), flush=True)
         except BrokenPipeError:
             return

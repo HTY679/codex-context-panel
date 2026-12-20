@@ -38,6 +38,8 @@ class WindowsDataTests(unittest.TestCase):
         log.parent.mkdir(parents=True)
         records = [
             dict(type='event_msg', payload=dict(type='user_message', message='核对进度')),
+            dict(type='event_msg', payload=dict(type='plan_update', plan=[
+                dict(step='检查 README', status='completed')])),
             dict(type='event_msg', payload=dict(type='task_started', model_context_window=800)),
             dict(type='response_item', payload=dict(type='function_call', call_id='p',
                  name='read_file', arguments=json.dumps(dict(path=r'C:\Users\demo\src\example.py')))),
@@ -109,17 +111,24 @@ class WindowsDataTests(unittest.TestCase):
     def test_isolated_feed_and_reset(self):
         title = TITLE + (' - Codex' if os.name == 'nt' else ' — Codex')
         key = base64.b64encode(title.encode()).decode()
-        requests = [f'stats {key}', f'stats {key}', f'details {key}', 'hide', f'details {key}']
+        requests = [f'stats {key}', f'stats {key}', f'details {key}', f'stats-en {key}',
+                    f'details-en {key}', f'details {key}', 'hide', f'details {key}']
         proc = subprocess.run([os.environ.get('PANEL_TEST_PYTHON', sys.executable), '-I', '-B', '-X', 'utf8', str(ROOT/'summary.py'), 'feed'],
                               input=('\n'.join(requests)+'\n').encode(), capture_output=True, timeout=25,
                               env=dict(os.environ, CODEX_HOME=str(self.home)))
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        first, stats, details, hidden, last = [json.loads(line) for line in proc.stdout.splitlines()]
+        first, stats, details, compact, english, back, hidden, last = map(json.loads, proc.stdout.splitlines())
         self.assertEqual([first, hidden, last], [{}, {}, {}])
         self.assertEqual((stats['used'], stats['cached'], stats['capacity']), (111,24,800))
         self.assertNotIn('goals', stats)
         self.assertEqual(details['trend'], [70,111])
         self.assertEqual(details['goals'], ['核对进度'])
+        self.assertEqual(stats, compact)
+        self.assertEqual(details, back)
+        self.assertEqual(details['timeline']['done'][0]['text'], '计划 · 检查 README')
+        self.assertEqual(english['timeline']['done'][0]['text'], 'Plan · 检查 README')
+        for field in ('serial', 'goals', 'composition', 'fileParts', 'toolParts', 'git'):
+            self.assertEqual(details[field], english[field])
         self.assertEqual(details['git']['host'], 'GitHub')
         self.assertEqual([r['name'] for r in details['git']['branches']], ['main','topic'])
         if os.name == 'nt':

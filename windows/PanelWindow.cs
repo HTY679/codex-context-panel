@@ -42,6 +42,7 @@ namespace ContextPanel
         int px, py, pw, ph, lastWidth, lastHeight;
         double scale = 1, grab;
         bool compact, dark;
+        UiText ui = UiText.Default;
         string detail, section, fingerprint;
         Json data = new Json();
         Brush ink, muted, hover, track, blue, mint;
@@ -53,7 +54,7 @@ namespace ContextPanel
 
         public PanelWindow()
         {
-            Title = "Codex 上下文面板";
+            Title = ui["Codex 上下文面板", "Codex Context Panel"];
             ShowActivated = false;
             ShowInTaskbar = false;
             WindowStyle = WindowStyle.None;
@@ -169,12 +170,14 @@ namespace ContextPanel
             rail.Visibility = Visibility.Collapsed;
         }
 
-        public void UpdateData(Json snapshot, bool dark)
+        public void UpdateData(Json snapshot, bool dark, UiText language)
         {
             if (snapshot == null || snapshot.Count == 0) { ResetPanel(); return; }
             string key = serializer.Serialize(snapshot);
-            if (fingerprint == key && this.dark == dark) return;
+            if (fingerprint == key && this.dark == dark && ui == language) return;
             if (Value(snapshot, "serial") != Value(data, "serial")) ResetPanel();
+            ui = language;
+            Title = ui["Codex 上下文面板", "Codex Context Panel"];
             data = snapshot;
             fingerprint = key;
             if (this.dark != dark) SetTheme(dark);
@@ -358,12 +361,14 @@ namespace ContextPanel
             long left = used < 0 || cap <= 0 ? -1 : Math.Max(0, cap - used);
             string model = Value(data, "model").Replace("gpt-", "GPT-").Replace("-codex", " Codex")
                 .Replace("-mini", " mini").Replace("-pro", " Pro").Replace("-astra", " Astra");
-            if (model.Length == 0) model = "等待用量记录";
+            if (model.Length == 0) model = ui["等待用量记录", "Waiting for usage"];
             string ratio = Percent(used, cap);
             var body = new StackPanel { Margin = new Thickness(6, 4, 9, 5) };
-            var title = Prefix(Label("上下文", 13, muted), Chevron(Expanded));
-            string summary = compact ? ratio + "   ·   剩余 " + Compact(left) : model;
-            var caption = Label(summary, 12, compact ? ink : muted);
+            string context = ui["上下文", "Context"];
+            var title = Prefix(Label(context, 13, muted), Chevron(Expanded));
+            string remaining = ui.Format("剩余 {0}", "{0} left", Compact(left));
+            string summary = compact ? ratio + "  ·  " + remaining : model;
+            var caption = Label(summary, compact && pw / scale < 210 ? 10.5 : 12, compact ? ink : muted);
             caption.TextAlignment = TextAlignment.Right;
             var first = Prefix(title, caption);
             first.MinHeight = 22;
@@ -377,46 +382,53 @@ namespace ContextPanel
                 double fraction = cap > 0 && used > 0 ? Math.Min(1, (double)used / cap) : 0;
                 double cached = cache < 0 || cache > used || cap <= 0 ? fraction : Math.Min(1, (double)cache / cap);
                 body.Children.Add(new Band(track, new[] { blue, mint }, new[] { cached, fraction - cached }, 5));
-                body.Children.Add(Line(Label("剩余 " + Compact(left), 12, muted),
-                    Label("压缩 " + Exact(Count(data, "compactions")) + " 次", 12, muted)));
+                long times = Count(data, "compactions");
+                body.Children.Add(Line(Label(remaining, 12, muted), Label(ui.Format("压缩 {0} 次",
+                    times == 1 ? "{0} compaction" : "{0} compactions", Exact(times)), 12, muted)));
             }
-            var button = Link("context", "上下文", body);
-            button.ToolTip = "最近请求输入 " + Exact(used) + " / " + Exact(cap) + " tokens，剩余 " + Exact(left)
-                + (cache >= 0 && used >= cache ? "\n缓存 " + Exact(cache) + "，新输入 " + Exact(used - cache) : "")
-                + "\n分类按最近输入估算，明细占比以所选分类为分母。";
+            var button = Link("context", context, body);
+            button.ToolTip = ui.Format("最近请求输入 {0} / {1} tokens，剩余 {2}",
+                "Last input · {0} / {1} tokens, {2} left", Exact(used), Exact(cap), Exact(left))
+                + (cache >= 0 && used >= cache ? ui.Format("\n缓存 {0}，新输入 {1}",
+                    "\nCached {0}, new input {1}", Exact(cache), Exact(used - cache)) : "")
+                + ui["\n分类按最近输入估算，明细占比以所选分类为分母。",
+                     "\nCategories are estimated from the last input. Each detail shows its share of the selected category."];
             header.Children.Add(button);
         }
 
         static readonly string[] Categories = { "user", "assistant", "files", "tools", "other" };
-        static readonly string[] Titles = { "用户消息", "模型回复", "读取文件", "工具调用", "其他" };
         static readonly string[] OtherKeys = { "definitions", "skills", "memory", "instructions", "workspace", "agents", "summary", "unknown" };
-        static readonly string[] OtherNames = { "工具定义与目录", "技能说明", "记忆摘要", "系统与运行规则", "项目与环境", "子智能体消息", "压缩摘要", "未细分" };
 
         void BuildBody()
         {
+            double width = pw / scale;
             long used = Count(data, "used"), cached = Count(data, "cached");
             if (cached >= 0 && used >= cached) {
-                var legend = Line(Prefix(Dot(blue), Label("缓存 " + Compact(cached), 11.5, muted)),
-                                  Prefix(Dot(mint), Label("新输入 " + Compact(used - cached), 11.5, muted)));
+                double font = ui.IsEnglish && width < 210 ? 10.5 : 11.5;
+                var legend = Line(Prefix(Dot(blue), Label(ui["缓存 ", "Cached "] + Compact(cached), font, muted)),
+                    Prefix(Dot(mint), Label(ui["新输入 ", width < 248 ? "New " : "New input "] + Compact(used - cached), font, muted)));
                 legend.Margin = new Thickness(2, 1, 1, 6);
                 document.Children.Add(legend);
             }
             var composition = Get(data, "composition") as Json;
             long[] amounts = Categories.Select(k => Count(composition, k)).ToArray();
             if (used > 0 && amounts.All(n => n >= 0) && amounts.Sum(n => (decimal)n) == used) {
-                var heading = Line(Label("上下文组成", 12.5, ink), Label("估算 · tokens", 11, muted));
+                var heading = Line(Label(ui["上下文组成", width < 210 ? "Breakdown" : "Context breakdown"], 12.5, ink),
+                                   Label(ui["估算 · tokens", "Est. tokens"], 11, muted));
                 heading.Margin = new Thickness(2, 6, 0, 0);
                 document.Children.Add(heading);
                 document.Children.Add(new Band(track, palette, amounts.Select(n => (double)n / used).ToArray(), 6));
                 for (int i = 0; i < Categories.Length; i++) {
                     string name = Categories[i];
-                    var text = Label(Titles[i], pw / scale < 200 ? 11 : 12, muted);
+                    string title = width < (i < 2 ? 230 : 214) ? ui.ShortCategories[i] : ui.Categories[i];
+                    var text = Label(title, width < 200 ? 11 : 12, muted);
+                    if (title != ui.Categories[i]) text.ToolTip = ui.Categories[i];
                     var row = Line(Prefix(Dot(palette[i]), i < 2 ? (FrameworkElement)text : Prefix(text, Chevron(detail == name))),
                                    Metric(Percent(amounts[i], used), 47, muted), Metric(Exact(amounts[i]), 64, ink));
                     row.MinHeight = 24;
                     if (i < 2) document.Children.Add(row);
                     else {
-                        document.Children.Add(Link(name, Titles[i], row));
+                        document.Children.Add(Link(name, ui.Categories[i], row));
                         if (detail == name) BuildDetails(name, amounts[i], palette[i]);
                     }
                 }
@@ -425,30 +437,33 @@ namespace ContextPanel
                 .Select(v => Convert.ToDouble(v, Inv)).ToArray();
             if (trend.Length >= 2) {
                 double change = trend.Last() - trend.First();
-                var heading = Line(Label("最近 " + trend.Length + " 次请求", 12, muted),
-                                   Label(change == 0 ? "持平" : (change > 0 ? "+" : "−") + Compact((long)Math.Abs(change)), 12, muted));
+                var heading = Line(Label(ui.Format("最近 {0} 次请求", "Last {0} requests", trend.Length), 12, muted),
+                    Label(change == 0 ? ui["持平", "Unchanged"] : (change > 0 ? "+" : "−") + Compact((long)Math.Abs(change)), 12, muted));
                 heading.Margin = new Thickness(2, 10, 1, 0);
                 document.Children.Add(heading);
                 document.Children.Add(new Sparkline(blue, trend));
             }
             BuildSections();
             if (document.Children.Count == 0)
-                document.Children.Add(Label("等待本地会话记录…", 12, muted));
+                document.Children.Add(Label(ui["等待本地会话记录…", "Waiting for local chat data…"], 12, muted));
         }
 
         void BuildDetails(string key, long total, Brush color)
         {
             bool other = key == "other";
-            string title = other ? "其他" : key == "files" ? "文件" : "工具";
+            bool files = key == "files";
+            string title = other ? ui["其他明细", pw / scale < 220 ? "Other" : "Other details"]
+                                 : files ? ui["文件明细", "File"] : ui["工具明细", "Tool"];
+            string share = ui[other ? "占其他" : files ? "占文件" : "占工具", "Share"];
             var rows = new List<Tuple<string, long>>();
             if (other) {
                 var map = Get(data, "otherParts") as Json;
                 for (int i = 0; i < OtherKeys.Length; ++i) {
                     long n = Count(map, OtherKeys[i]);
-                    if (n > 0) rows.Add(Tuple.Create(OtherNames[i], n));
+                    if (n > 0) rows.Add(Tuple.Create(ui.Other[i], n));
                 }
             } else {
-                foreach (var row in Items(data, key == "files" ? "fileParts" : "toolParts").OfType<Json>())
+                foreach (var row in Items(data, files ? "fileParts" : "toolParts").OfType<Json>())
                     rows.Add(Tuple.Create(Value(row, "name"), Count(row, "tokens")));
             }
             var list = new StackPanel { Margin = new Thickness(14, 3, 0, 6) };
@@ -456,15 +471,19 @@ namespace ContextPanel
             // Never combine a previous request's ranking with the current request's totals.
             if (total <= 0 || rows.Any(r => r.Item2 <= 0 || String.IsNullOrWhiteSpace(r.Item1) || r.Item1.Any(Char.IsControl))
                     || rows.Sum(r => (decimal)r.Item2) != total) {
-                list.Children.Add(Label(total <= 0 ? "本次输入没有相关记录。" : "本次输入暂无可核对的明细。", 11.5, muted, true));
+                list.Children.Add(Label(total <= 0 ? ui["本次输入没有相关记录。", "No matching records in this input."]
+                    : ui["本次输入暂无可核对的明细。", "No verified details for this input."], 11.5, muted, true));
                 return;
             }
-            var heading = Line(Label(title + "明细", 11, muted), Metric("占" + title, 47, muted), Metric("tokens", 64, muted));
+            var heading = Line(Label(title, 11, muted), Metric(share, 47, muted), Metric("tokens", 64, muted));
             heading.MinHeight = 21;
             list.Children.Add(heading);
             foreach (var r in rows.OrderByDescending(item => item.Item2)) {
                 if (other) {
-                    var row = Line(Label(r.Item1, 11.5, muted, true),
+                    string name = pw / scale < 260 ? ui.ShortOther[Array.IndexOf(ui.Other, r.Item1)] : r.Item1;
+                    var label = Label(name, 11.5, muted, true);
+                    if (name != r.Item1) label.ToolTip = r.Item1;
+                    var row = Line(label,
                         Metric(Percent(r.Item2, total), 47, muted), Metric(Exact(r.Item2), 64, ink));
                     row.MinHeight = 22;
                     list.Children.Add(row);
@@ -478,14 +497,15 @@ namespace ContextPanel
             }
             if (other) {
                 var flags = Items(data, "otherFlags").OfType<string>();
-                string note = flags.Contains("adjusted") ? "估算值已按比例调整。" :
-                    (Count(Get(data, "otherParts") as Json, "unknown") > 0 ? "未细分可能含图片、压缩摘要与格式开销。" : "");
+                string note = flags.Contains("adjusted") ? ui["估算值已按比例调整。", "Estimates were scaled proportionally."] :
+                    (Count(Get(data, "otherParts") as Json, "unknown") > 0 ?
+                        ui["未细分可能含图片、压缩摘要与格式开销。",
+                           "Unattributed tokens may include images, compaction summaries and formatting."] : "");
                 if (note.Length > 0) list.Children.Add(Label(note, 11, muted, true));
             }
         }
 
         static readonly string[] Sections = { "goals", "recent", "decisions", "done", "todo", "git" };
-        static readonly string[] Names = { "任务目标", "已读文件", "关键决策", "已完成工作", "待完成工作", "Git 分支" };
         static readonly string[] Icons = { "\uE7C1", "\uE8A5", "\uE8CE", "\uE930", "\uEA3A", "\uE8D7" };
 
         void BuildSections()
@@ -507,9 +527,9 @@ namespace ContextPanel
                 var count = Label(git ? Value(repo, "current") : items.Count.ToString(Inv), 12, muted);
                 count.TextAlignment = TextAlignment.Right;
                 count.MaxWidth = Math.Max(40, pw / scale - 140);
-                var row = Line(Prefix(icon, Label(Names[i], 13, ink)), Chevron(open), count);
+                var row = Line(Prefix(icon, Label(ui.Sections[i], 13, ink)), Chevron(open), count);
                 row.MinHeight = 32;
-                document.Children.Add(Link(key, Names[i], row));
+                document.Children.Add(Link(key, ui.Sections[i], row));
                 if (!open) continue;
                 if (git) BuildBranches(repo, items);
                 else if (key == "goals" || key == "done" || key == "decisions")
@@ -536,7 +556,7 @@ namespace ContextPanel
                 var entry = items[i];
                 string group = Value(entry, "parent");
                 if (tree && parent != group) {
-                    var heading = Label(group.Length > 0 ? group : "当前任务", 12.5, ink, true);
+                    var heading = Label(group.Length > 0 ? group : ui["当前任务", "Current task"], 12.5, ink, true);
                     heading.Margin = new Thickness(0, 0, 0, 6);
                     document.Children.Add(Prefix(new Node(blue, i > 0, true, false), heading));
                     parent = group;
@@ -558,14 +578,16 @@ namespace ContextPanel
             document.Children.Add(heading);
             foreach (var branch in entries) {
                 bool current = Object.Equals(Get(branch, "current"), true);
-                string tag = current ? "当前" : (Object.Equals(Get(branch, "remote"), true) ? "远端" : "本地");
+                string tag = current ? ui["当前", "Current"] : (Object.Equals(Get(branch, "remote"), true)
+                    ? ui["远端", "Remote"] : ui["本地", "Local"]);
                 var body = Line(Label(Value(branch, "name"), 12, current ? ink : muted, true),
-                                Metric(tag, 38, current ? mint : muted));
+                                Metric(tag, ui.IsEnglish ? 54 : 38, current ? mint : muted));
                 body.MinHeight = 24;
                 document.Children.Add(Prefix(Dot(current ? mint : blue), body));
             }
             long rest = Count(repo, "total") - entries.Count;
-            if (rest > 0) document.Children.Add(Label("另有 " + rest + " 个分支", 11, muted));
+            if (rest > 0) document.Children.Add(Label(ui.Format("另有 {0} 个分支",
+                rest == 1 ? "{0} more branch" : "{0} more branches", rest), 11, muted));
         }
 
         sealed class Node : FrameworkElement
