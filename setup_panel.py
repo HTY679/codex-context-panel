@@ -25,7 +25,8 @@ def preflight():
     if not all((ROOT / name).is_file() for name in (
             'install.py', 'summary.py', 'autostart.py', 'attribution.py', 'detail_counts.py',
             'session_data.py', 'git_branches.py', 'native/Anchor.swift', 'native/AutoStart.swift',
-            'native/Checks.swift', 'native/main.swift', 'native/SummaryView.swift',
+            'native/Checks.swift', 'native/main.swift', 'native/SummaryView.swift', 'VERSION',
+            'native/PanelUpdate.swift', 'native/ReleaseKey.swift', 'native/UpdateState.swift',
             'context-panel/SKILL.md', 'context-panel/agents/openai.yaml')):
         raise SystemExit('安装包不完整。请先完整解压，保留 Install.command 和 Resources 的相对位置。')
     skill = SCRIPTS.parent

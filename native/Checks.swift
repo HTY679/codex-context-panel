@@ -117,6 +117,29 @@ func runTests() {
     let before=view.scroll
     let oldLimit=view.maxScroll
     precondition(view.layoutFor(271,306)==306 && view.scroll==before)
+    func rightClick(_ y:CGFloat)->NSEvent {
+        NSEvent.mouseEvent(with:.rightMouseDown,location:view.convert(CGPoint(x:25,y:y),to:nil),
+            modifierFlags:[],timestamp:0,windowNumber:fixture.windowNumber,context:nil,
+            eventNumber:1,clickCount:1,pressure:1)!
+    }
+    precondition(view.menu(for:rightClick(14))==nil)
+    var automatic=true, checks=0
+    view.updateState={("v1.5.0",automatic,"OK")}
+    view.toggleUpdates={automatic.toggle()}
+    view.checkUpdates={checks+=1}
+    precondition(view.menu(for:rightClick(100))==nil)
+    let zhMenu=view.menu(for:rightClick(14))!
+    precondition(!zhMenu.items[0].isEnabled && zhMenu.items[0].title.contains("v1.5.0"))
+    precondition(zhMenu.items[2].title=="自动更新" && zhMenu.items[2].state == .on)
+    precondition(zhMenu.items[3].title=="检查更新…")
+    zhMenu.performActionForItem(at:2)
+    view.english=true
+    let enMenu=view.menu(for:rightClick(14))!
+    precondition(enMenu.items[2].title=="Automatic updates" && enMenu.items[2].state == .off)
+    precondition(enMenu.items[3].title=="Check for updates…")
+    enMenu.performActionForItem(at:3)
+    precondition(checks==1 && !automatic && view.expanded && view.scroll==before)
+    view.english=false
     let point=CGPoint(x:51,y:view.otherRow.midY-view.scroll)
     precondition(view.hitPoint(point)==SummaryView.otherToggle)
     let receiver=view.hitTest(view.convert(point,to:view.superview))

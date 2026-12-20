@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -27,13 +28,22 @@ SKILL = agent.HOME / '.codex/skills/context-panel'
 MARKER = '.installed-context-panel'
 
 
-def preflight():
-    if os.geteuid() == 0 or sys.platform != 'darwin' or os.uname().machine != 'arm64':
-        raise ValueError(install_text('请用当前登录用户在 Apple Silicon Mac 上打开安装应用。',
-            'Open this installer from the signed-in account on an Apple Silicon Mac.'))
-    if Path(sys.executable).resolve() != PYTHON.resolve() or sys.version_info[:2] != (3, 13):
-        raise ValueError(install_text('请使用安装应用随附的运行环境。',
-            'Use the runtime bundled with this installer.'))
+def version_number(value):
+    fields = value.split('.')
+    if len(fields) != 3 or any(not re.fullmatch(r'0|[1-9][0-9]{0,4}', part) for part in fields):
+        raise ValueError('Invalid release version.')
+    return tuple(map(int, fields))
+
+
+def read_version(path):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 64:
+        raise ValueError('Missing or invalid version file.')
+    value = path.read_text(encoding='ascii').removesuffix('\n')
+    version_number(value)
+    return value
+
+
+def check_destination():
     if SKILL.is_symlink() or (SKILL.exists() and not (SKILL / MARKER).is_file()):
         raise ValueError(install_text('检测到其他同名技能，原目录已保留。请先检查 ~/.codex/skills/context-panel。',
             'Another skill uses this name. Check ~/.codex/skills/context-panel before trying again.'))
@@ -41,12 +51,26 @@ def preflight():
         raise ValueError(install_text('安装位置包含符号链接，已保留原目录。',
             'The install location contains a symbolic link. The original folder was left untouched.'))
     agent.check_existing()
+
+
+def preflight():
+    if os.geteuid() == 0 or sys.platform != 'darwin' or os.uname().machine != 'arm64':
+        raise ValueError(install_text('请用当前登录用户在 Apple Silicon Mac 上打开安装应用。',
+            'Open this installer from the signed-in account on an Apple Silicon Mac.'))
+    if Path(sys.executable).resolve() != PYTHON.resolve() or sys.version_info[:2] != (3, 13):
+        raise ValueError(install_text('请使用安装应用随附的运行环境。',
+            'Use the runtime bundled with this installer.'))
+    check_destination()
     if not all(path.is_file() for path in (
         PAYLOAD/'SKILL.md', PAYLOAD/'agents/openai.yaml', SCRIPTS/'panelctl',
-        SCRIPTS/'ContextSummary', HELPER/'Contents/MacOS'/agent.BIN.name,
+        SCRIPTS/'ContextSummary', SCRIPTS/'PanelUpdate', SCRIPTS/'VERSION',
+        HELPER/'Contents/MacOS'/agent.BIN.name,
     )):
         raise ValueError(install_text('安装文件不完整。请重新下载并完整解压。',
             'Some files are missing. Download the ZIP again and extract all files.'))
+    bundle = plistlib.loads((RESOURCES.parent/'Info.plist').read_bytes())
+    if bundle.get('CFBundleShortVersionString') != read_version(SCRIPTS/'VERSION'):
+        raise ValueError(install_text('安装包版本不一致。', 'Installer version mismatch.'))
     info = plistlib.loads((HELPER/'Contents/Info.plist').read_bytes())
     if info.get('CFBundleIdentifier') != agent.LABEL:
         raise ValueError(install_text('启动助手信息不匹配。请重新下载安装包。',
@@ -55,7 +79,7 @@ def preflight():
     if not count or count('hello world') != 2 or count('上下文组成') != 3:
         raise ValueError(install_text('离线分词器自检失败。请重新下载完整安装包。',
             'The offline tokenizer failed its self-test. Download the ZIP again.'))
-    for executable in (SCRIPTS/'ContextSummary', HELPER/'Contents/MacOS'/agent.BIN.name):
+    for executable in (SCRIPTS/'ContextSummary', SCRIPTS/'PanelUpdate', HELPER/'Contents/MacOS'/agent.BIN.name):
         subprocess.run([executable, '--test'], check=True, timeout=20, stdout=subprocess.DEVNULL)
 
 
@@ -66,6 +90,101 @@ def swap(source, target, backup, undo):
         target.rename(previous)
     undo.append((target, previous))
     source.rename(target)
+
+
+def stage_payload(tmp):
+    staged = tmp/'skill'
+    shutil.copytree(PAYLOAD, staged)
+    (staged/MARKER).touch()
+    # Probe the relocated interpreter before changing any running installation.
+    reply = subprocess.check_output([staged/'scripts/runtime/bin/python3.13', '-I', '-B',
+                                     staged/'scripts/summary.py', 'feed'], input=b'hide\n', timeout=15)
+    if reply.strip() != b'{}':
+        raise ValueError(install_text('会话读取器自检失败。', 'Session reader self-test failed.'))
+    return staged
+
+
+def replace_payload(staged, undo):
+    if not SKILL.exists():
+        swap(staged, SKILL, staged.parent/'old-skill', undo)
+        return
+    # Preserve unrelated notes, custom files and the ownership marker on upgrade.
+    for folder in ('agents', 'scripts'):
+        (SKILL/folder).mkdir(exist_ok=True)
+    files = [staged/'SKILL.md', staged/'agents/openai.yaml', *(staged/'scripts').iterdir()]
+    for i, item in enumerate(files):
+        swap(item, SKILL/item.relative_to(staged), staged.parent/str(i), undo)
+
+
+def restore(undo):
+    for target, backup in reversed(undo):
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+        elif target.exists():
+            shutil.rmtree(target)
+        if backup:
+            backup.rename(target)
+
+
+def require_updates_enabled():
+    if os.path.lexists(agent.CACHE/'updates-disabled'):
+        raise ValueError('Automatic updates have been disabled.')
+
+
+def check_update(previous, incoming):
+    require_updates_enabled()
+    check_destination()
+    if not (SKILL/MARKER).is_file() or any(path.stat().st_uid != os.geteuid() for path in
+            (SKILL, SKILL/MARKER, SKILL/'scripts', agent.CACHE)):
+        raise ValueError('No owned installation to update.')
+    if (version_number(incoming) <= version_number(previous)
+            or read_version(SKILL/'scripts/VERSION') != previous
+            or read_version(SCRIPTS/'VERSION') != incoming):
+        raise ValueError('Update version mismatch or superseded update.')
+
+
+def start_panel():
+    scripts = SKILL/'scripts'
+    # A rollback can restore a source installation that used the system interpreter.
+    runtime = scripts/'runtime/bin/python3.13' if (scripts/'runtime').exists() else '/usr/bin/python3'
+    subprocess.run([runtime, '-I', '-B', scripts/'summary.py', 'auto'], timeout=15,
+                   check=True, stdout=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+    if not summary.status().get('trusted'):
+        raise ValueError('Could not confirm panel startup.')
+
+
+def update(previous, incoming):
+    """Apply a verified release without re-registering the helper or changing permissions."""
+    with (agent.CACHE/'install.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        check_update(previous, incoming)
+        with tempfile.TemporaryDirectory(dir=SKILL.parent, prefix='.panel-') as tmp, \
+                (agent.CACHE/'summary-controller.lock').open('a') as controller:
+            staged = stage_payload(Path(tmp))
+            fcntl.flock(controller, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            check_update(previous, incoming)
+            running = bool(summary.status())
+            summary.stop()
+            if summary.status():
+                raise ValueError('The previous panel is still closing.')
+            undo = []
+            try:
+                require_updates_enabled()
+                replace_payload(staged, undo)
+                require_updates_enabled()
+                # summary.py auto takes the controller lock itself.
+                fcntl.flock(controller, fcntl.LOCK_UN)
+                if running:
+                    start_panel()
+            except BaseException:
+                fcntl.flock(controller, fcntl.LOCK_EX)
+                if undo:
+                    summary.stop()
+                    restore(undo)
+                fcntl.flock(controller, fcntl.LOCK_UN)
+                if running:
+                    start_panel()
+                raise
 
 
 def install():
@@ -82,15 +201,9 @@ def install():
         if was_loaded and not old_job:
             raise ValueError(install_text('存在其他同名启动项，原启动项已保留。',
                 'Another login item uses this name. It was left untouched.'))
-        staged = Path(tmp)/'skill'
+        staged = stage_payload(Path(tmp))
         application = Path(apps)/agent.APP.name
-        shutil.copytree(PAYLOAD, staged)
-        (staged/MARKER).touch()
         shutil.copytree(HELPER, application)
-        # Probe the relocated interpreter before changing any running installation.
-        subprocess.run([staged/'scripts/runtime/bin/python3.13', '-I', '-B',
-                        staged/'scripts/summary.py', 'feed'], input=b'hide\n',
-                       check=True, timeout=15, stdout=subprocess.DEVNULL)
         undo = []
         agent.unload()
         try:
@@ -98,15 +211,7 @@ def install():
             if summary.status():
                 raise ValueError(install_text('旧面板仍在退出。请稍后重新运行安装器。',
                     'The previous panel is still closing. Wait a moment and run the installer again.'))
-            if SKILL.exists():
-                # Keep unrelated notes, custom files and the ownership marker on upgrade.
-                for folder in ('agents', 'scripts'):
-                    (SKILL/folder).mkdir(exist_ok=True)
-                files = [staged/'SKILL.md', staged/'agents/openai.yaml', *(staged/'scripts').iterdir()]
-                for i, item in enumerate(files):
-                    swap(item, SKILL/item.relative_to(staged), Path(tmp)/str(i), undo)
-            else:
-                swap(staged, SKILL, Path(tmp)/'old-skill', undo)
+            replace_payload(staged, undo)
             # v1.0's observer hard-coded Apple's Python. Always migrate that binary.
             if not agent.BIN.is_file() or agent.BIN.read_bytes() != (application/'Contents/MacOS'/agent.BIN.name).read_bytes():
                 swap(application, agent.APP, Path(apps)/'previous.app', undo)
@@ -121,14 +226,7 @@ def install():
             # An unavailable launchd must not prevent the old files being restored.
             with contextlib.suppress(subprocess.SubprocessError, OSError):
                 agent.unload()
-            for target, backup in reversed(undo):
-                if target.exists() or target.is_symlink():
-                    if target.is_symlink() or not target.is_dir():
-                        target.unlink()
-                    else:
-                        shutil.rmtree(target)
-                if backup:
-                    backup.rename(target)
+            restore(undo)
             if old_job:
                 agent.JOB.write_bytes(old_job)
                 if was_loaded and not agent.registered():
@@ -145,6 +243,8 @@ if __name__ == '__main__':
         if sys.argv[1:] == ['--check']:
             print(install_text('内置 Python、离线分词、面板和启动助手自检通过。未更改安装或启动项。',
                 'Bundled Python, tokenizer, panel and helper checks passed. No installation or login items changed.'))
+        elif len(sys.argv) == 4 and sys.argv[1] == '--update':
+            update(sys.argv[2], sys.argv[3])
         elif not sys.argv[1:]:
             print(json.dumps(install()))
         else:

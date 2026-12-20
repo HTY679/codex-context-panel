@@ -14,9 +14,13 @@ if (target / "scripts/runtime").exists():
     raise SystemExit("已安装独立版。请使用新版应用更新面板。")
 with tempfile.TemporaryDirectory(prefix="codex-summary-") as temp:
     binary = Path(temp)/"ContextSummary"
-    files = [source/"native"/f for f in ("Anchor.swift","SummaryView.swift","Checks.swift","main.swift")]
+    update = Path(temp)/"PanelUpdate"
+    files = [source/"native"/f for f in ("Anchor.swift","SummaryView.swift","Checks.swift","UpdateState.swift","main.swift")]
     subprocess.run(["/usr/bin/swiftc","-O",*files,"-o",binary],check=True)
     subprocess.run([binary,"--test"],check=True)
+    update_files = [source/"native"/f for f in ("PanelUpdate.swift","ReleaseKey.swift","UpdateState.swift")]
+    subprocess.run(["/usr/bin/swiftc","-O",*update_files,"-o",update],check=True)
+    subprocess.run([update,"--test"],check=True)
     target.mkdir(parents=True, exist_ok=True, mode=0o700)
     marker.touch()
     scripts = target / "scripts"
@@ -31,7 +35,7 @@ with tempfile.TemporaryDirectory(prefix="codex-summary-") as temp:
         shutil.copyfile(source / "context-panel" / filename, to)
     shutil.copytree(source/"vendor", scripts/"vendor", dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    for filepath in (source/"attribution.py", source/"detail_counts.py", source/"composition.py", source/"session_data.py", source/"git_branches.py", source/"summary.py", source/"autostart.py", binary):
+    for filepath in (source/"attribution.py", source/"detail_counts.py", source/"composition.py", source/"session_data.py", source/"git_branches.py", source/"summary.py", source/"autostart.py", binary, update, source/"VERSION"):
         to = scripts / filepath.name
         tmp = to.with_suffix(".installing")
         shutil.copy2(filepath,tmp)

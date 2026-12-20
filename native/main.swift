@@ -47,11 +47,73 @@ final class Controller:NSObject {
     var state="starting"
     var lastFrame:CGRect = .zero
     var sinceClosed:Date?
+    private var updateProcess:Process?
+    private var updateVersion=""
+    private var updateTimer:Timer?
+    private var lastUpdateAttempt=Date.distantPast
+    private var backgroundSince:Date?
+    private let updater:URL
+    private var automatic:Bool {!FileManager.default.fileExists(atPath:folder.appendingPathComponent("updates-disabled").path)}
+
+    private func requestUpdate(_ action:String) {
+        if action != "--disable" && action != "--enable" && updateProcess?.isRunning == true {return}
+        let task=Process()
+        task.executableURL=updater
+        task.arguments=[action]
+        task.standardInput=FileHandle.nullDevice
+        task.standardOutput=FileHandle.nullDevice
+        task.standardError=FileHandle.nullDevice
+        do {
+            try task.run()
+            if action != "--disable" {updateProcess=task}
+        } catch {if action == "--check" {NSSound.beep()}}
+    }
+
+    private func prepareUpdates() {
+        let versionFile=updater.deletingLastPathComponent().appendingPathComponent("VERSION")
+        guard let version=try? String(contentsOf:versionFile,encoding:.utf8),
+              FileManager.default.isExecutableFile(atPath:updater.path) else {return}
+        updateVersion=version.trimmingCharacters(in:.whitespacesAndNewlines)
+        view.updateState = { [weak self] in
+            guard let self=self else {return ("",false,"")}
+            let state=UpdateState.read(self.folder,version:self.updateVersion)
+            let enabled=self.automatic
+            let target=state.target.map { " → v"+$0 } ?? ""
+            return ("v"+self.updateVersion+target,enabled,state.label(english:self.view.english,enabled:enabled))
+        }
+        view.toggleUpdates = { [weak self] in
+            guard let self=self else {return}
+            self.requestUpdate(self.automatic ? "--disable":"--enable")
+        }
+        view.checkUpdates = { [weak self] in self?.requestUpdate("--check") }
+        // Run network and installation work outside the panel and its data feed.
+        // Let the user finish reading the foreground chat before a panel restart.
+        let timer=Timer(timeInterval:5,repeats:true) { [weak self] _ in
+            guard let self=self else {return}
+            let now=Date()
+            if self.currentPid != 0 {self.backgroundSince=nil}
+            else if self.backgroundSince == nil {self.backgroundSince=now}
+            guard self.automatic && self.updateProcess?.isRunning != true else {return}
+            if let since=self.backgroundSince, now.timeIntervalSince(since)>=4,
+               FileManager.default.fileExists(atPath:self.folder.appendingPathComponent("pending-update.txt").path) {
+                self.requestUpdate("--apply")
+            } else if now.timeIntervalSince(self.lastUpdateAttempt)>900 {
+                self.lastUpdateAttempt=now
+                let state=UpdateState.read(self.folder,version:self.updateVersion)
+                if state.due(at:now.timeIntervalSince1970) {self.requestUpdate("--scheduled")}
+            }
+        }
+        timer.tolerance=0.5
+        timer.fireDate=Date(timeIntervalSinceNow:15)
+        updateTimer=timer
+        RunLoop.main.add(timer,forMode:.common)
+    }
     var tickCount=0
     var currentPid:pid_t {NSWorkspace.shared.frontmostApplication.flatMap {
         $0.bundleIdentifier=="com.openai.codex" ? $0.processIdentifier : nil
     } ?? 0}
     init(_ args:[String]) throws {
+        updater=URL(fileURLWithPath:args[4]).deletingLastPathComponent().appendingPathComponent("PanelUpdate")
         folder=URL(fileURLWithPath:args[1],isDirectory:true); key=args[2]
         feed=try DataFeed(args[3],args[4])
         super.init()
@@ -64,6 +126,7 @@ final class Controller:NSObject {
         panel.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle,.transient]
         panel.isExcludedFromWindowsMenu=true
         panel.contentView=view
+        prepareUpdates()
         view.onChange = {[weak self] in
             guard let self=self else {return}
             self.render(); self.tick()
@@ -100,6 +163,7 @@ final class Controller:NSObject {
     }
     func finish() {
         timer?.invalidate()
+        updateTimer?.invalidate()
         panel.orderOut(nil)
         feed.close()
         if let raw=try? Data(contentsOf:statusURL),

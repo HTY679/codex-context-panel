@@ -58,6 +58,115 @@ def check_feed(home, scripts):
     print('Simulated Codex feed: SQLite, BPE, file and tool rankings and Git OK')
 
 
+def exercise_update(setup):
+    """Use the packed interpreter and swap real files, with no live user or app interaction."""
+    import fcntl
+    agent = setup.agent
+    scripts = setup.SKILL/'scripts'
+    version = scripts/'VERSION'
+    old, new = '1.4.0', setup.read_version(version)
+    assert setup.version_number('1.10.0') > setup.version_number('1.9.9')
+    assert setup.read_version(setup.SCRIPTS/'VERSION') == new
+    disabled = agent.CACHE/'updates-disabled'
+    marker = setup.SKILL/setup.MARKER
+    helper = {p: (p.stat().st_ino, p.read_bytes()) for p in (agent.BIN, agent.JOB, agent.STATE, agent.PROMPT)}
+    launches = []
+    running = False
+    fail = False
+    opt_out_on_stop = False
+    real_run = subprocess.run
+    original = (agent.run, setup.summary.status, setup.summary.stop)
+
+    def no_launchd(*args, **kwargs):
+        raise AssertionError('Silent updates may not change startup settings')
+
+    def stop():
+        nonlocal running
+        running = False
+        if opt_out_on_stop:
+            disabled.touch()
+
+    def simulate_run(command, *args, **kwargs):
+        nonlocal fail, running
+        if command[-1] != 'auto':
+            return real_run(command, *args, **kwargs)
+        assert command[1:] == ['-I', '-B', scripts/'summary.py', 'auto']
+        launches.append((setup.read_version(version), str(command[0])))
+        assert not running
+        if fail:
+            fail = False
+            raise subprocess.CalledProcessError(1, command)
+        running = True
+        return subprocess.CompletedProcess(command, 0)
+
+    def reject(before=old, after=new, error=ValueError):
+        try:
+            setup.update(before, after)
+        except error:
+            pass
+        else:
+            raise AssertionError('Expected update rejection or rollback')
+
+    agent.run = no_launchd
+    setup.summary.status = lambda: {'trusted': True} if running else {}
+    setup.summary.stop = stop
+    subprocess.run = simulate_run
+    try:
+        version.write_text(old+'\n')
+        previous = b'previous panel'
+        (scripts/'ContextSummary').write_bytes(previous)
+        for before, after in ((old, old), (old, '1.3.9'), ('1.2.0', new),
+                              (old, '99.0.0'), (old, '1.5.0-rc1'), (old, '01.5.0')):
+            reject(before, after)
+        marker.unlink()
+        reject()
+        marker.touch()
+        disabled.touch()
+        reject()
+        disabled.unlink()
+        with (agent.CACHE/'install.lock').open('a') as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            reject(error=BlockingIOError)
+        assert setup.read_version(version) == old and not launches
+        assert (scripts/'ContextSummary').read_bytes() == previous
+        # A stopped panel must remain stopped. Preserve the helper, login item and permission state.
+        setup.update(old, new)
+        assert not running and not launches and version.read_bytes() == (setup.SCRIPTS/'VERSION').read_bytes()
+        assert (scripts/'ContextSummary').read_bytes() == (setup.SCRIPTS/'ContextSummary').read_bytes()
+        reject()  # Competing download finished after a successful upgrade.
+
+        runtime = scripts/'runtime'
+        python = str(runtime/'bin/python3.13')
+        version.write_text(old+'\n')
+        (scripts/'ContextSummary').write_bytes(previous)
+        running = True
+        opt_out_on_stop = True
+        reject()
+        opt_out_on_stop = False
+        disabled.unlink()
+        assert running and launches == [(old, python)]
+        for legacy in (False, True):
+            if legacy:
+                runtime.rename(setup.SKILL/'saved-runtime')
+            fail = True
+            reject(error=subprocess.CalledProcessError)
+            assert launches[-2:] == [(new, python), (old, '/usr/bin/python3' if legacy else python)]
+            assert running and setup.read_version(version) == old
+            assert (scripts/'ContextSummary').read_bytes() == previous
+            if legacy:
+                assert not runtime.exists()
+                (setup.SKILL/'saved-runtime').rename(runtime)
+        setup.update(old, new)
+        assert running and launches[-1] == (new, python) and setup.read_version(version) == new
+        assert (scripts/'ContextSummary').read_bytes() == (setup.SCRIPTS/'ContextSummary').read_bytes()
+        assert all((p.stat().st_ino, p.read_bytes()) == state for p, state in helper.items())
+        assert (setup.SKILL/'notes.txt').read_text() == 'keep this'
+    finally:
+        agent.run, setup.summary.status, setup.summary.stop = original
+        subprocess.run = real_run
+    print('Quiet upgrade, opt-out, lock, stale download, startup and rollback checks OK')
+
+
 def exercise(resources):
     assert sys.flags.isolated and sys.dont_write_bytecode
     assert Path.home().resolve() == resources.parents[3]/'home'
@@ -127,6 +236,7 @@ def exercise(resources):
     assert setup.install()['loaded'] and agent.BIN.stat().st_ino == inode
     assert extra.read_text() == 'keep this'
     print('Failed update rollback, old helper migration and repeat install OK')
+    exercise_update(setup)
 
 
 def check(archive):

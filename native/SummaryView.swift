@@ -289,6 +289,9 @@ final class SummaryView:NSView, NSViewToolTipOwner {
     var expanded=false
     var selection:Int?
     var onChange:(()->Void)?
+    var updateState:(()->(version:String, enabled:Bool, status:String))?
+    var toggleUpdates:(()->Void)?
+    var checkUpdates:(()->Void)?
     static let otherToggle = -3
     static let filesToggle = -4
     static let toolsToggle = -5
@@ -404,6 +407,28 @@ final class SummaryView:NSView, NSViewToolTipOwner {
         return panels.firstIndex(where:{$0.contains(local)}) ?? -2
     }
     private func hit(_ e:NSEvent)->Int {hitPoint(convert(e.locationInWindow,from:nil))}
+    private var hasUpdateMenu:Bool {updateState != nil && toggleUpdates != nil && checkUpdates != nil}
+    override func menu(for event:NSEvent)->NSMenu? {
+        let point=convert(event.locationInWindow,from:nil)
+        guard bounds.contains(point), point.y<header, hasUpdateMenu, let state=updateState?() else {return nil}
+        // Rebuild on demand so a background check or language change is reflected immediately.
+        let menu=NSMenu()
+        menu.autoenablesItems=false
+        let info=[state.version,state.status].filter{!$0.isEmpty}.joined(separator:"  ·  ")
+        if !info.isEmpty {
+            menu.addItem(withTitle:info,action:nil,keyEquivalent:"").isEnabled=false
+            menu.addItem(.separator())
+        }
+        let automatic=menu.addItem(withTitle:english ? "Automatic updates" : "自动更新",
+                                   action:#selector(toggleAutomaticUpdates(_:)),keyEquivalent:"")
+        automatic.target=self
+        automatic.state=state.enabled ? .on : .off
+        menu.addItem(withTitle:english ? "Check for updates…" : "检查更新…",
+                     action:#selector(checkForUpdates(_:)),keyEquivalent:"").target=self
+        return menu
+    }
+    @objc private func toggleAutomaticUpdates(_ sender:NSMenuItem) {toggleUpdates?()}
+    @objc private func checkForUpdates(_ sender:NSMenuItem) {checkUpdates?()}
     override func mouseEntered(with e:NSEvent){mouseMoved(with:e)}
     override func mouseMoved(with e:NSEvent) {
         let new=hit(e)
@@ -557,6 +582,9 @@ final class SummaryView:NSView, NSViewToolTipOwner {
                 tip += "\n能识别的文件正文单列，混合命令输出计入工具调用。"
                 tip += "\n点击读取文件、工具调用或其他查看明细。子项占比按各自分类计算。"
             }
+        }
+        if hasUpdateMenu {
+            tip += english ? "\nRight-click Context to manage updates." : "\n右键点击「上下文」可管理更新。"
         }
         setHint(tip,width)
         if !expanded || narrow || available < header+50 {

@@ -12,7 +12,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'build'
 DIST = ROOT / 'dist'
-VERSION = '1.4.0'
+VERSION = (ROOT / 'VERSION').read_text().strip()
 LABEL = 'local.codex.context-panel.autostart'
 APP = 'Codex Context Panel.app'
 HELPER = 'Codex 上下文助手.app'
@@ -26,8 +26,9 @@ DEPS = {
 }
 MODULES = ('summary.py', 'session_data.py', 'autostart.py', 'composition.py',
            'detail_counts.py', 'attribution.py', 'git_branches.py')
-NATIVE = ('Anchor.swift', 'SummaryView.swift', 'Checks.swift', 'main.swift')
-INPUTS = [*MODULES, 'context-panel/SKILL.md', 'context-panel/agents/openai.yaml',
+NATIVE = ('Anchor.swift', 'SummaryView.swift', 'Checks.swift', 'UpdateState.swift', 'main.swift')
+INPUTS = [*MODULES, 'VERSION', 'native/PanelUpdate.swift', 'native/ReleaseKey.swift',
+          'context-panel/SKILL.md', 'context-panel/agents/openai.yaml',
           'scripts/pack_vocab.py', 'scripts/runtime_files.py', 'scripts/build_cpython.sh',
           'scripts/packaged_install.py', 'scripts/panelctl', 'scripts/icon.swift',
           'vendor/o200k_base.json', 'vendor/o200k_base.tiktoken',
@@ -110,7 +111,7 @@ def sign(target, label):
 
 def bundle(app, exe, identifier, **extra):
     info = dict(CFBundleExecutable=exe, CFBundleName=app.stem,
-                CFBundleIdentifier=identifier, CFBundlePackageType='APPL', CFBundleVersion='140',
+                CFBundleIdentifier=identifier, CFBundlePackageType='APPL', CFBundleVersion=VERSION,
                 CFBundleShortVersionString=VERSION, LSMinimumSystemVersion='13.0', **extra)
     write(app/'Contents/Info.plist', plistlib.dumps(info))
     binary = app/'Contents/MacOS'/exe
@@ -130,6 +131,7 @@ def assemble(src, app):
     for name in MODULES:
         shutil.copyfile(src/name, scripts/name)
     shutil.copy(src/'scripts/panelctl', scripts/'panelctl')
+    shutil.copyfile(src/'VERSION', scripts/'VERSION')
     shutil.copyfile(src/'scripts/packaged_install.py', res/'packaged_install.py')
     runtime(src,scripts)
     helper = app/'Contents/Helpers'/HELPER
@@ -143,6 +145,7 @@ def assemble(src, app):
         write(res/(locale+'.lproj')/'InfoPlist.strings', plistlib.dumps({'CFBundleDisplayName': title}))
     swift = ['/usr/bin/swiftc', '-O', '-target', 'arm64-apple-macosx13.0']
     for target, files in [(observer, ['-D', 'PACKAGED', 'native/AutoStart.swift']),
+                          (scripts/'PanelUpdate', ['native/PanelUpdate.swift','native/ReleaseKey.swift','native/UpdateState.swift']),
                           (scripts/'ContextSummary', ['native/'+n for n in NATIVE]),
                           (ui, ['native/Installer.swift'])]:
         subprocess.run([*swift, *files, '-o', target], cwd=src, check=True)
@@ -151,6 +154,7 @@ def assemble(src, app):
     subprocess.run(['/usr/bin/iconutil', '-c', 'icns', icon, '-o', res/'Panel.icns'], check=True)
     sign(helper, LABEL)
     sign(scripts/'ContextSummary', 'local.codex.context-panel.summary')
+    sign(scripts/'PanelUpdate', 'local.codex.context-panel.update')
     for binary in [scripts/'runtime/bin/python3.13', *scripts.rglob('*.so')]:
         subprocess.run(['/usr/bin/codesign', '--verify', '--strict', binary], check=True)
     sign(app, 'local.codex.context-panel.installer')
