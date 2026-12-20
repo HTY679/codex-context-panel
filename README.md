@@ -6,8 +6,8 @@
 
 | 系统 | 独立安装包 | 使用方法 |
 | --- | --- | --- |
-| Windows 11 或 Windows 10 22H2，x64 | **[下载 Windows EXE（7.40 MB）](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-Windows-x64.exe)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-Windows-x64.exe.sha256) | 双击运行，右键托盘图标管理 |
-| macOS 13 及以上，Apple Silicon | **[下载 macOS ZIP（4.93 MB）](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-macOS-arm64.zip)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-macOS-arm64.zip.sha256) | 解压后双击 Codex Context Panel.app |
+| Windows 11 或 Windows 10 22H2，x64 | **[下载 Windows EXE（7.42 MB）](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-Windows-x64.exe)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-Windows-x64.exe.sha256) | 双击运行，右键托盘图标管理 |
+| macOS 13 及以上，Apple Silicon | **[下载 macOS ZIP（5.00 MB）](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-macOS-arm64.zip)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-macOS-arm64.zip.sha256) | 解压后双击 Codex Context Panel.app |
 
 **面板会跟随 Codex 切换中英文。** 右侧「摘要」的标题或分组改为英文时，「上下文」会变成「Context」。首次识别到标题之前，面板和安装程序一样使用系统语言（非中文系统显示英文）。对话原文、文件名、工具名和分支名保持原样。[查看英文界面](README.en.md)
 
@@ -27,6 +27,14 @@
 - 按本地时间查看任务目标和完成记录。决策树按用户任务归组，关联远端的仓库还会显示本机已有的 Git 分支。
 - 跟随前台会话、随 Codex 启动。顶部用量区固定，内容超出高度时可滚动或拖动滑块。
 
+## 自动更新
+
+**旧版用户只需手动安装一次 v1.5.0 或更高版本。** 此后默认每天向 GitHub 检查一次正式版。发现新版后，等 Codex 切到后台再安装，更新只会重启面板。正在使用的 Codex 和登录启动设置不受影响。
+
+- **macOS** 用户右键「上下文」标题，**Windows** 用户右键系统托盘里的面板图标。
+- 菜单里可以查看版本和状态，点「检查更新」或取消勾选「自动更新」。关闭后，手动检查只提示有无新版。
+- 自动更新会验证发布清单的签名和安装包的 SHA-256。网络异常或校验失败时继续使用原版，稍后重试。检查更新只请求 GitHub 的发布文件，不发送对话、文件名或用量。
+
 ## 安装
 
 ### Windows x64
@@ -38,7 +46,7 @@
 
 上图使用模拟会话，由 Windows 原生面板渲染。
 
-1. [下载 Windows 独立版](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-Windows-x64.exe)，双击运行。它会安装到当前账户，在任务栏通知区域显示图标。无需管理员权限或命令行。
+1. [下载 Windows 独立版](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-Windows-x64.exe)，双击运行。它会安装到当前账户，在任务栏通知区域显示图标。无需管理员权限或命令行。
 2. 打开 Codex 桌面端的本地对话，固定右侧「摘要」，在原有内容下方点击「上下文」。待产生第一条用量记录后即可查看统计。
 3. 右键托盘图标可查看状态、更改「登录 Windows 时启动助手」或退出。默认登录时启动助手，前台 Codex 窗口匹配后才显示面板。重复打开安装程序可重新启动助手。
 
@@ -54,17 +62,17 @@ Windows 版面向 Intel 和 AMD 的 x64 设备，使用[系统内置的 .NET Fra
 2. 首次使用时打开 Codex，按安装窗口提示进入「系统设置 → 隐私与安全性 → 辅助功能」，允许 **Codex 上下文助手**。这项权限用于定位右侧摘要。
 3. 在 Codex 桌面端打开本地对话，固定右侧「摘要」，点击「上下文」。以后会随 Codex 启动，可以删除下载的 ZIP 和解压出来的安装应用。
 
-安装包包含编译好的面板、启动助手、独立的 Python 环境、分词器和词表，使用 macOS 自带的 SQLite。解压后可以离线安装，无需管理员权限，不会更改系统 Python。更新时双击新版安装应用即可。从 v1.0 升级会替换旧版助手，macOS 可能要求重新确认辅助功能权限。
+安装包包含编译好的面板、启动助手、独立的 Python 环境、分词器和词表，使用 macOS 自带的 SQLite。解压后可以离线安装，无需管理员权限，不会更改系统 Python。若关闭自动更新，也可以双击新版安装应用手动升级。从 v1.0 升级会替换旧版助手，macOS 可能要求重新确认辅助功能权限。
 
 **如果 macOS 阻止打开**，本版使用本地签名，未经 Apple 公证。请核对下载来源和校验文件，参考 [Apple 的说明](https://support.apple.com/zh-cn/102445) 判断是否允许打开该应用。无需关闭系统安全保护。[查看安装窗口源码](native/Installer.swift) · [查看安装逻辑](scripts/packaged_install.py)
 
 <details>
 <summary>可选的终端安装和兼容性检查</summary>
 
-确认信任[安装脚本](https://github.com/HTY679/codex-context-panel/blob/v1.4.0/install.sh)后，执行以下命令。脚本下载 v1.4.0，校验 SHA-256 后打开同一个安装窗口。
+确认信任[安装脚本](https://github.com/HTY679/codex-context-panel/blob/v1.5.0/install.sh)后，执行以下命令。脚本下载 v1.5.0，校验 SHA-256 后打开同一个安装窗口。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/HTY679/codex-context-panel/v1.4.0/install.sh | /bin/bash
+curl -fsSL https://raw.githubusercontent.com/HTY679/codex-context-panel/v1.5.0/install.sh | /bin/bash
 ```
 
 若只想自检，请在解压目录中执行以下命令。它不会安装或注册启动项。
@@ -94,6 +102,10 @@ S="$HOME/.codex/skills/context-panel/scripts"
 当前原生面板在本机读取 Codex 会话日志和只读索引。Git 信息来自本地分支和远程跟踪记录。面板不会上传对话或联网拉取分支。展开内容可能含有任务文字、文件名和分支名，分享屏幕前可收起。
 
 输入总量来自本地用量记录，缓存只计一次。分类按现有计数和本地分词结果估算。无法分开的多文件输出会合并显示，部分图片、压缩摘要和格式开销归入「未细分」。这些估算用于理解上下文占用，不适合作为计费依据。
+
+## 发布自动更新
+
+维护者在两端构建、验证后，将两个安装包及对应的校验文件放入 `dist/`，再按[发布说明](docs/releases.md)生成签名清单并上传。只有包含有效签名清单的正式版才会触发自动更新。
 
 ## 开发与验证
 

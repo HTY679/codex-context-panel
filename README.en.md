@@ -4,10 +4,10 @@
 
 See how much of the context window your current Codex conversation uses. Pin **Summary** on the right, then expand **Context** to see which files and tool calls account for the most tokens.
 
-| Platform | Download v1.4.0 | Install |
+| Platform | Download v1.5.0 | Install |
 | --- | --- | --- |
-| Windows 11 or Windows 10 22H2, x64 | **[Windows EXE · 7.40 MB](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-Windows-x64.exe)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-Windows-x64.exe.sha256) | Double-click the EXE. |
-| macOS 13 or later, Apple Silicon | **[macOS ZIP · 4.93 MB](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-macOS-arm64.zip)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-macOS-arm64.zip.sha256) | Unzip and double-click **Codex Context Panel.app**. |
+| Windows 11 or Windows 10 22H2, x64 | **[Windows EXE · 7.42 MB](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-Windows-x64.exe)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-Windows-x64.exe.sha256) | Double-click the EXE. |
+| macOS 13 or later, Apple Silicon | **[macOS ZIP · 5.00 MB](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-macOS-arm64.zip)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-macOS-arm64.zip.sha256) | Unzip and double-click **Codex Context Panel.app**. |
 
 Both packages include the runtime and tokenizer. You can install them offline. You don’t need to install Python, Git, or developer tools.
 
@@ -21,6 +21,14 @@ Both packages include the runtime and tokenizer. You can install them offline. Y
 </p>
 
 The Windows previews above use sample data. See the macOS previews for [files](docs/screenshots/mac-files-en.png), [tools](docs/screenshots/mac-tools-en.png), [Other](docs/screenshots/mac-other-en.png), and [narrow windows](docs/screenshots/mac-narrow-en.png).
+
+## Automatic updates
+
+**If you have an older version, install v1.5.0 or later once.** The panel then checks GitHub for stable releases about once a day. When a new version is ready, it waits until Codex is in the background and restarts only the panel. Your sign-in settings stay the same.
+
+Right-click **Context** on macOS or the system tray icon on Windows. The menu shows the current version and update status. Choose **Check for updates** to check now. Turn off **Automatic updates** to stop scheduled checks. With updates off, a manual check only reports availability.
+
+The updater verifies the signed release manifest and the package’s SHA-256 digest before installation. A failed download or verification leaves the current panel running. Update requests fetch release files from GitHub without sending chat content, filenames, or token counts.
 
 ## Setup
 
@@ -44,17 +52,17 @@ The EXE is unsigned. Verify the download source and checksum before running it. 
 2. In **System Settings → Privacy & Security → Accessibility**, allow **Codex 上下文助手**. The helper uses Accessibility to locate the Summary pane.
 3. Pin **Summary** in a local chat and click **Context**. The helper starts the panel when Codex opens. You can now delete the downloaded ZIP and installer.
 
-The helper lives at `~/Applications/Codex 上下文助手.app`. A per-user LaunchAgent starts it at login. To update, run the new installer. macOS may ask for Accessibility permission again.
+The helper lives at `~/Applications/Codex 上下文助手.app`. A per-user LaunchAgent starts it at login. You can also update manually by running the new installer. In that case, macOS may ask for Accessibility permission again.
 
 The app is locally signed and has not been notarized by Apple. If macOS blocks it, review the checksum and [Apple’s guidance on opening downloaded apps](https://support.apple.com/en-us/102445).
 
 <details>
 <summary>Terminal install, compatibility check, and startup controls</summary>
 
-Review the [install script](https://github.com/HTY679/codex-context-panel/blob/v1.4.0/install.sh) before running it. It downloads v1.4.0 and checks the ZIP’s SHA-256 digest before opening the installer.
+Review the [install script](https://github.com/HTY679/codex-context-panel/blob/v1.5.0/install.sh) before running it. It downloads v1.5.0 and checks the ZIP’s SHA-256 digest before opening the installer.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/HTY679/codex-context-panel/v1.4.0/install.sh | /bin/bash
+curl -fsSL https://raw.githubusercontent.com/HTY679/codex-context-panel/v1.5.0/install.sh | /bin/bash
 ```
 
 To check the unzipped app without installing it, run this command from the folder containing the app.
@@ -116,6 +124,8 @@ sh tests/scroll/run.sh
 ```
 
 Both builds write packages and SHA-256 checksums to `dist/`. The [vocabulary tests](tests/test_packed_vocab.py) compare all 199,998 token mappings against the original table.
+
+Maintainers can [publish signed updates](docs/releases.md) after verifying both platform builds.
 
 ## Credits
 
