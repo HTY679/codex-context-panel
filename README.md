@@ -6,8 +6,10 @@
 
 | 系统 | 独立安装包 | 使用方法 |
 | --- | --- | --- |
-| Windows 11 或 Windows 10 22H2，x64 | **[下载 Windows EXE（7.40 MB）](https://github.com/HTY679/codex-context-panel/releases/download/v1.3.0/Codex-Context-Panel-Windows-x64.exe)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.3.0/Codex-Context-Panel-Windows-x64.exe.sha256) | 双击运行，右键托盘图标管理 |
-| macOS 13 及以上，Apple Silicon | **[下载 macOS ZIP（4.91 MB）](https://github.com/HTY679/codex-context-panel/releases/download/v1.3.0/Codex-Context-Panel-macOS-arm64.zip)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.3.0/Codex-Context-Panel-macOS-arm64.zip.sha256) | 解压后双击 Codex Context Panel.app |
+| Windows 11 或 Windows 10 22H2，x64 | **[下载 Windows EXE（7.40 MB）](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-Windows-x64.exe)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-Windows-x64.exe.sha256) | 双击运行，右键托盘图标管理 |
+| macOS 13 及以上，Apple Silicon | **[下载 macOS ZIP（4.93 MB）](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-macOS-arm64.zip)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-macOS-arm64.zip.sha256) | 解压后双击 Codex Context Panel.app |
+
+**面板会跟随 Codex 切换中英文。** 右侧「摘要」的标题或分组改为英文时，「上下文」会变成「Context」。首次识别到标题之前，面板和安装程序一样使用系统语言（非中文系统显示英文）。对话原文、文件名、工具名和分支名保持原样。[查看英文界面](README.en.md)
 
 两版都内置运行环境和离线词表，无需另装 Python、Git 或开发工具。下载后可以断网安装。[安装说明](#安装) · [更新记录](https://github.com/HTY679/codex-context-panel/releases)
 
@@ -36,7 +38,7 @@
 
 上图使用模拟会话，由 Windows 原生面板渲染。
 
-1. [下载 Windows 独立版](https://github.com/HTY679/codex-context-panel/releases/download/v1.3.0/Codex-Context-Panel-Windows-x64.exe)，双击运行。它会安装到当前账户，在任务栏通知区域显示图标。无需管理员权限或命令行。
+1. [下载 Windows 独立版](https://github.com/HTY679/codex-context-panel/releases/download/v1.4.0/Codex-Context-Panel-Windows-x64.exe)，双击运行。它会安装到当前账户，在任务栏通知区域显示图标。无需管理员权限或命令行。
 2. 打开 Codex 桌面端的本地对话，固定右侧「摘要」，在原有内容下方点击「上下文」。待产生第一条用量记录后即可查看统计。
 3. 右键托盘图标可查看状态、更改「登录 Windows 时启动助手」或退出。默认登录时启动助手，前台 Codex 窗口匹配后才显示面板。重复打开安装程序可重新启动助手。
 
@@ -59,10 +61,10 @@ Windows 版面向 Intel 和 AMD 的 x64 设备，使用[系统内置的 .NET Fra
 <details>
 <summary>可选的终端安装和兼容性检查</summary>
 
-确认信任[安装脚本](https://github.com/HTY679/codex-context-panel/blob/v1.3.0/install.sh)后，执行以下命令。脚本下载 v1.3.0，校验 SHA-256 后打开同一个安装窗口。
+确认信任[安装脚本](https://github.com/HTY679/codex-context-panel/blob/v1.4.0/install.sh)后，执行以下命令。脚本下载 v1.4.0，校验 SHA-256 后打开同一个安装窗口。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/HTY679/codex-context-panel/v1.3.0/install.sh | /bin/bash
+curl -fsSL https://raw.githubusercontent.com/HTY679/codex-context-panel/v1.4.0/install.sh | /bin/bash
 ```
 
 若只想自检，请在解压目录中执行以下命令。它不会安装或注册启动项。
