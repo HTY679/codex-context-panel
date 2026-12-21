@@ -45,6 +45,7 @@ final class Controller:NSObject {
     var lastTick=Date.distantPast
     var lastWrite=Date.distantPast
     var state="starting"
+    private var interfaceRequests=0
     var lastFrame:CGRect = .zero
     var sinceClosed:Date?
     private var updateProcess:Process?
@@ -140,7 +141,7 @@ final class Controller:NSObject {
         state=next;lastFrame=rect;lastWrite=Date()
         var status:[String:Any]=["ts":Date().timeIntervalSince1970,"pid":Int(getpid()),"state":state,
                                  "trusted":AXIsProcessTrusted(),"visible":panel.isVisible,
-                                 "expanded":view.expanded]
+                                 "expanded":view.expanded,"interfaceRequests":interfaceRequests]
         if panel.isVisible,let a=last {
             status["panel"]=[Int(rect.minX),Int(a.startY),Int(rect.width),Int(rect.height)]
             status["native"]=[Int(a.native.minX),Int(a.native.minY),Int(a.native.width),Int(a.native.height)]
@@ -224,6 +225,7 @@ final class Controller:NSObject {
         let sent=inFeed
         work.async {[self] in
             let position=locator.locate(pid:pid)
+            let reason=locator.missingReason, requests=locator.interfaceRequests
             var data:Snapshot?
             if let a=position {
                 let title = Data(a.title.utf8).base64EncodedString()
@@ -234,7 +236,8 @@ final class Controller:NSObject {
             DispatchQueue.main.async {[self] in
                 busy=false; inFeed=position != nil
                 guard currentPid==pid else {hide("inactive");return}
-                guard let anchor=position else {hide("no-summary");return}
+                interfaceRequests=requests
+                guard let anchor=position else {hide(reason);return}
                 guard let snap=snapshot else {hide("waiting-route");return}
                 if let old = view.snapshot,old.serial != snap.serial {view.reset()}
                 if view.expanded != details && view.snapshot != nil {return}
@@ -247,6 +250,8 @@ final class Controller:NSObject {
         }
     }
     func start() {
+        // Acknowledge launch even if the first AX lookup needs several seconds.
+        report("starting")
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(frontChanged(_:)),
                   name:NSWorkspace.didActivateApplicationNotification,object:nil)
         let t=Timer(timeInterval:0.36,repeats:true){[weak self] _ in self?.tick()}

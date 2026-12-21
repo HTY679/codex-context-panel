@@ -75,9 +75,30 @@ struct Anchor: Equatable {
     }
 }
 
+// Chromium publishes the window before it exposes the web contents. A new
+// request during the activation delay can restart that delay. Use a monotonic
+// clock and re-arm only after the actual web interface has been observed.
+struct InterfaceRecovery {
+    private var lastRequest:TimeInterval = -.infinity
+    private var delay:TimeInterval = 4
+    mutating func needsRequest(at now:TimeInterval) -> Bool {
+        guard now-lastRequest >= delay else {return false}
+        if lastRequest.isFinite {delay=min(60,delay*2)}
+        lastRequest=now
+        return true
+    }
+    mutating func ready() {
+        lastRequest = -.infinity
+        delay=4
+    }
+}
+
 final class Locator {
+    private var recovery=InterfaceRecovery()
+    private(set) var missingReason="waiting-window"
+    private(set) var interfaceRequests=0
     private var cached:(AXUIElement,AXUIElement,AXUIElement)?
-    private var lastSearch=Date.distantPast
+    private var nextSearch:TimeInterval=0
     private var mascot:AXUIElement?
     private var lastPetCheck=Date.distantPast
     private var heading:(node:AXUIElement, key:String)?
@@ -142,18 +163,45 @@ final class Locator {
     }
     private var root:AXUIElement?
     private var lastPID:pid_t = 0
+
+    private func requestInterface(_ app:AXUIElement) {
+        // Ask only the target process to expose its Chromium content. Never
+        // activate a window, toggle system permissions or enable VoiceOver.
+        // Chromium can forward the setter to AppKit and return notImplemented
+        // even after accepting the request. Check the tree on later ticks.
+        _=attr(app,"AXFocusedUIElement")
+        let result=AXUIElementSetAttributeValue(app,"AXEnhancedUserInterface" as CFString,kCFBooleanTrue)
+        if result == .attributeUnsupported {
+            _=AXUIElementSetAttributeValue(app,"AXManualAccessibility" as CFString,kCFBooleanTrue)
+        }
+        interfaceRequests+=1
+    }
+
     func locate(pid:pid_t) -> Anchor? {
         if pid != lastPID {
-            cached=nil; mascot=nil; lastEnglish=nil
+            cached=nil; mascot=nil; lastEnglish=nil; heading=nil
+            lastPetCheck = .distantPast
+            lastHeadingCheck = .distantPast
+            nextSearch=0
+            recovery=InterfaceRecovery()
+            interfaceRequests=0
+            missingReason="waiting-window"
             root = AXUIElementCreateApplication(pid)
             lastPID = pid
-            if let app = root { AXUIElementSetMessagingTimeout(app,0.15) }
+            if let app = root {
+                AXUIElementSetMessagingTimeout(app,0.15)
+                _=attr(app,"AXRole")
+            }
         }
         guard let app = root, let win = element(app,"AXFocusedWindow"),
               (attr(win,"AXSubrole") as? String) == "AXStandardWindow",
-              attr(win,"AXMinimized") as? Bool != true else {return nil}
+              attr(win,"AXMinimized") as? Bool != true else {
+            missingReason="waiting-window"
+            cached=nil; nextSearch=0
+            return nil
+        }
         let rect = bounds(win)
-        guard rect.width > 440, rect.height > 200 else {return nil}
+        guard rect.width > 440, rect.height > 200 else {missingReason="no-space"; return nil}
 
         func verified(_ pair:(AXUIElement,AXUIElement,AXUIElement)) -> Anchor? {
             let (window,region,group)=pair
@@ -167,20 +215,30 @@ final class Locator {
             a.headingEnglish=language(group,top:a.native.minY)
             return a
         }
-        if let pair=cached, let a=verified(pair) {return a}
+        if let pair=cached {
+            if let a=verified(pair) {return a}
+            nextSearch=0
+        }
         cached=nil
         heading=nil; lastHeadingCheck=Date.distantPast
-        if Date().timeIntervalSince(lastSearch)<0.8 {return nil}
-        lastSearch=Date()
+        let now=ProcessInfo.processInfo.systemUptime
+        guard now>=nextSearch else {return nil}
+        nextSearch=now+0.8
         // Find the landmark by class and geometry. Skip chat bodies, sidebars and text nodes.
         var budget=130
+        var webArea=false, webClasses=false, summary=false
         func search(_ node:AXUIElement, _ depth:Int,_ region:AXUIElement?) -> Anchor? {
-            guard depth<28, budget>0 else {return nil}
+            guard depth<40, budget>0 else {return nil}
             budget -= 1
             let b=bounds(node)
             if b.width>0 && (b.maxX < rect.maxX-12 || b.width<208 || b.minY>rect.minY+160) {return nil}
+            // Reading the role also asks Chromium to expose its web area.
+            if (attr(node,"AXRole") as? String)=="AXWebArea" {webArea=true}
             let landmark=(attr(node,"AXSubrole") as? String=="AXLandmarkComplementary") ? node : region
-            if let group=landmark,(attr(node,"AXDOMClassList") as? [String])?.contains("group/summary-panel")==true {
+            let classes=(attr(node,"AXDOMClassList") as? [String]) ?? []
+            if webArea && !classes.isEmpty {webClasses=true}
+            if let group=landmark,classes.contains("group/summary-panel") {
+                summary=true
                 let pair=(win,group,node)
                 if let anchor=verified(pair) {cached=pair;return anchor}
             }
@@ -191,6 +249,14 @@ final class Locator {
             }
             return nil
         }
-        return search(win,0,nil)
+        let anchor=search(win,0,nil)
+        if summary || (webArea && webClasses) {
+            recovery.ready()
+            missingReason=summary ? "no-space":"no-summary"
+        } else {
+            missingReason="waiting-interface"
+            if recovery.needsRequest(at:now) {requestInterface(app)}
+        }
+        return anchor
     }
 }

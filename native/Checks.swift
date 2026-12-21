@@ -1,5 +1,14 @@
 import AppKit
 func runTests() {
+    var recovery=InterfaceRecovery()
+    precondition(recovery.needsRequest(at:0))
+    for i in 1...39 {precondition(!recovery.needsRequest(at:Double(i)/10))}
+    precondition(recovery.needsRequest(at:4))
+    precondition(!recovery.needsRequest(at:11.9) && recovery.needsRequest(at:12))
+    precondition(recovery.needsRequest(at:28) && recovery.needsRequest(at:60))
+    precondition(!recovery.needsRequest(at:119) && recovery.needsRequest(at:120))
+    recovery.ready()
+    precondition(recovery.needsRequest(at:121) && recovery.needsRequest(at:125))
     precondition(SummaryLanguage.english(" Summary\n")==true)
     precondition(SummaryLanguage.english("摘要")==false)
     precondition(SummaryLanguage.labelKeys("AXButton").contains("AXTitle"))

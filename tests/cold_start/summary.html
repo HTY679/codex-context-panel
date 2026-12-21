@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html class="fixture" lang="en">
+<meta charset="utf-8">
+<title>Summary startup test</title>
+<style>
+body {margin:0}
+aside {position:fixed;right:0;top:0;width:300px;height:100vh}
+section {height:184px}
+</style>
+<main>Local test window</main>
+<aside class="right" aria-label="Summary"></aside>
+<script>
+const scenario = location.hash.slice(1)
+const panel = document.querySelector("aside")
+function mount() {
+  const section = document.createElement("section")
+  section.className = "group/summary-panel"
+  const button = document.createElement("button")
+  button.textContent = scenario === "delayed" ? "更改" : "Changes"
+  section.append(button)
+  panel.replaceChildren(section)
+}
+if (scenario === "delayed") {
+  setTimeout(mount, 5100)
+} else {
+  mount()
+  if (scenario === "rebuild") {
+    setTimeout(() => panel.replaceChildren(), 5200)
+    setTimeout(mount, 7900)
+  }
+}
+</script>
+</html>
