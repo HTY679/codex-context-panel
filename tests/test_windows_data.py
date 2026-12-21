@@ -109,6 +109,10 @@ class WindowsDataTests(unittest.TestCase):
             self.assertEqual(command_paths(dict(cwd=cwd, command=cmd)), [])
 
     def test_isolated_feed_and_reset(self):
+        # Exercise the other Codex startup format in the bundled interpreter.
+        with closing(sqlite3.connect(self.home / '.codex-global-state.sqlite')) as db:
+            db.execute("UPDATE settings SET value=?", (json.dumps('/local/'+THREAD),))
+            db.commit()
         title = TITLE + (' - Codex' if os.name == 'nt' else ' — Codex')
         key = base64.b64encode(title.encode()).decode()
         requests = [f'stats {key}', f'stats {key}', f'details {key}', f'stats-en {key}',

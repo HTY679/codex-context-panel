@@ -89,3 +89,23 @@ class FollowTests(unittest.TestCase):
         self.assertEqual(self.source.reply(True,"乙"),{})
         self.assertEqual(self.source.reply(True,"乙"),{})
         self.assertFalse(self.source.reader.lookups)
+
+    def test_route_formats_during_startup_and_thread_switch(self):
+        def write(value):
+            self.db.execute("UPDATE settings SET value=?", (json.dumps(value),))
+            self.db.commit()
+
+        for value in (None, 42, [], {"route":False}, {}, "/settings", "/local/"+A+"?x"):
+            write(value)
+            self.assertIsNone(active_id(self.home))
+        write("/local/"+A)
+        self.assertEqual(self.source.reply(False,"甲"),{})
+        first=self.source.reply(False,"甲")
+        self.assertEqual(first["used"],45)
+        self.select("/local/"+A)
+        self.assertEqual(self.source.reply(False,"甲"),first)
+        write("/local/"+B)
+        self.assertEqual(self.source.reply(True,"甲"),{})
+        self.assertEqual(self.source.reply(True,"乙"),{})
+        self.assertEqual(self.source.reply(True,"乙")["goals"],[B])
+        self.assertEqual(self.source.reader.lookups,[(A,False),(B,True)])

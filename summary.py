@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import errno
 import json
 import os
 from pathlib import Path
@@ -36,7 +37,12 @@ def active_id(home):
             rows = db.execute("SELECT value FROM settings WHERE key='desktop-last-route-v1' LIMIT 2").fetchall()
         if len(rows) != 1:
             return None
-        route = json.loads(rows[0][0]).get("route","")
+        # Codex persists both a JSON path string and an object with a route
+        # field. Both must pass the same exact local ID and window checks.
+        value = json.loads(rows[0][0])
+        route = value.get("route") if isinstance(value, dict) else value
+        if not isinstance(route, str):
+            return None
         result = ROUTE.fullmatch(route)
         return result[1] if result else None
     except (OSError,sqlite3.Error,ValueError,TypeError,AttributeError):
@@ -180,6 +186,52 @@ def stop():
         time.sleep(.08)
 
 
+def _launch(binary, python, token, automatic):
+    # Keep all attempts under the controller lock and the original startup budget.
+    # Installers also call "auto" and need time to roll back a failed upgrade.
+    deadline = time.monotonic() + 5.2
+    delays = (0, .25, .8) if automatic else (0,)
+    for attempt, delay in enumerate(delays):
+        if delay:
+            if time.monotonic() + delay >= deadline:
+                break
+            time.sleep(delay)
+            try:
+                if (CACHE/"summary-lease").read_text() != token:
+                    return  # A stop or a newer controller superseded this start.
+            except FileNotFoundError:
+                return
+            if time.monotonic() >= deadline:
+                break
+        try:
+            proc = subprocess.Popen([str(binary),str(CACHE),token,python,str(BASE/"summary.py")],
+                 stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                 start_new_session=True,close_fds=True,env={**{k:os.environ[k] for k in
+                 ("HOME","PATH","USER","TMPDIR","LANG","LOGNAME","__CF_USER_TEXT_ENCODING") if k in os.environ},
+                 "CODEX_HOME":str(HOME)})
+        except OSError as exc:
+            if attempt+1 == len(delays) or exc.errno not in (
+                    errno.EAGAIN, errno.EINTR, errno.ETXTBSY, errno.EBUSY, errno.ENOENT):
+                raise
+            continue
+        while True:
+            info = status()
+            if proc.poll() is not None:
+                break  # Confirmed exit before a live heartbeat.
+            if info.get("pid") == proc.pid:
+                if automatic and not info.get("trusted"):
+                    stop()
+                    raise SystemExit("自动启动的摘要程序没有辅助功能权限")
+                # Waiting for Summary or the conversation route is a healthy startup.
+                print(json.dumps(info, ensure_ascii=False))
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise SystemExit("摘要视图未响应，请检查辅助功能权限和 Codex 窗口。")
+            time.sleep(min(.08, remaining))
+    raise SystemExit("摘要视图未响应，请检查辅助功能权限和 Codex 窗口。")
+
+
 def run(action):
     os.umask(0o077)
     CACHE.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -211,23 +263,7 @@ def run(action):
         # Keep the data feed on the same Python ABI as the invoking controller.
         runtime = BASE / "runtime" / "bin" / "python3.13"
         python = str(runtime) if (BASE/"runtime").is_dir() else sys.executable
-        proc = subprocess.Popen([str(binary),str(CACHE),token,python,str(BASE/"summary.py")],
-             stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-             start_new_session=True,close_fds=True,env={**{k:os.environ[k] for k in
-             ("HOME","PATH","USER","TMPDIR","LANG","LOGNAME","__CF_USER_TEXT_ENCODING") if k in os.environ},
-             "CODEX_HOME":str(HOME)})
-        for _ in range(65):
-            info = status()
-            if info.get("pid")==proc.pid:
-                if action=="auto" and not info.get("trusted"):
-                    stop()
-                    raise SystemExit("自动启动的摘要程序没有辅助功能权限")
-                print(json.dumps(info,ensure_ascii=False))
-                return
-            if proc.poll() is not None:
-                break
-            time.sleep(.08)
-        raise SystemExit("摘要视图未响应，请检查辅助功能权限和 Codex 窗口。")
+        _launch(binary, python, token, action == "auto")
 
 
 if __name__ == "__main__":

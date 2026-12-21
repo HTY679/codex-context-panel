@@ -12,8 +12,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Codex Context Panel")]
 [assembly: AssemblyDescription("Local context usage in Codex Summary / 在 Codex 摘要中查看本地会话的上下文用量")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.5.1.0")]
+[assembly: AssemblyFileVersion("1.5.1.0")]
 
 namespace ContextPanel
 {
@@ -24,7 +24,7 @@ namespace ContextPanel
         static readonly string Id = @"Local\" + Name + "-" + WindowsIdentity.GetCurrent().User.Value;
         static readonly string Source = Assembly.GetExecutingAssembly().Location;
         internal static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name);
-        internal static readonly string Build = "1.5.0-" + Digest(Source);
+        internal static readonly string Build = "1.5.1-" + Digest(Source);
         internal static readonly Version CurrentRelease = new Version(Build.Split('-')[0]);
         static readonly string CurrentFile = Path.Combine(Root,"current.txt");
         static readonly string Folder = Path.Combine(Root, Build);
