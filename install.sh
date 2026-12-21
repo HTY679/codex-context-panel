@@ -9,9 +9,9 @@ main() {
             'Run in Terminal on an Apple Silicon Mac without sudo.' >&2
         return 1
     fi
-    local tag=v1.5.0
+    local tag=v1.5.1
     local asset=Codex-Context-Panel-macOS-arm64.zip
-    local expected=575c9424ea9f67cf1c2955ae1f8c38b1402af73754efab4d7c8453498d473ddc
+    local expected=45fc0130fd7562669780b66089bb73f6b373b1d3d14a1fb423bdc5428e389bf0
     local url="https://github.com/HTY679/codex-context-panel/releases/download/$tag/$asset"
     work=$(mktemp -d -t context-panel-install)
     trap '/bin/rm -rf -- "$work"' EXIT

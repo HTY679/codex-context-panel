@@ -6,8 +6,8 @@
 
 | 系统 | 独立安装包 | 使用方法 |
 | --- | --- | --- |
-| Windows 11 或 Windows 10 22H2，x64 | **[下载 Windows EXE（7.42 MB）](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-Windows-x64.exe)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-Windows-x64.exe.sha256) | 双击运行，右键托盘图标管理 |
-| macOS 13 及以上，Apple Silicon | **[下载 macOS ZIP（5.00 MB）](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-macOS-arm64.zip)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-macOS-arm64.zip.sha256) | 解压后双击 Codex Context Panel.app |
+| Windows 11 或 Windows 10 22H2，x64 | **[下载 Windows EXE（7.42 MB）](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.1/Codex-Context-Panel-Windows-x64.exe)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.1/Codex-Context-Panel-Windows-x64.exe.sha256) | 双击运行，右键托盘图标管理 |
+| macOS 13 及以上，Apple Silicon | **[下载 macOS ZIP（5.00 MB）](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.1/Codex-Context-Panel-macOS-arm64.zip)** · [SHA-256](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.1/Codex-Context-Panel-macOS-arm64.zip.sha256) | 解压后双击 Codex Context Panel.app |
 
 **面板会跟随 Codex 切换中英文。** 右侧「摘要」的标题或分组改为英文时，「上下文」会变成「Context」。首次识别到标题之前，面板和安装程序一样使用系统语言（非中文系统显示英文）。对话原文、文件名、工具名和分支名保持原样。[查看英文界面](README.en.md)
 
@@ -46,7 +46,7 @@
 
 上图使用模拟会话，由 Windows 原生面板渲染。
 
-1. [下载 Windows 独立版](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.0/Codex-Context-Panel-Windows-x64.exe)，双击运行。它会安装到当前账户，在任务栏通知区域显示图标。无需管理员权限或命令行。
+1. [下载 Windows 独立版](https://github.com/HTY679/codex-context-panel/releases/download/v1.5.1/Codex-Context-Panel-Windows-x64.exe)，双击运行。它会安装到当前账户，在任务栏通知区域显示图标。无需管理员权限或命令行。
 2. 打开 Codex 桌面端的本地对话，固定右侧「摘要」，在原有内容下方点击「上下文」。待产生第一条用量记录后即可查看统计。
 3. 右键托盘图标可查看状态、更改「登录 Windows 时启动助手」或退出。默认登录时启动助手，前台 Codex 窗口匹配后才显示面板。重复打开安装程序可重新启动助手。
 
@@ -69,10 +69,10 @@ Windows 版面向 Intel 和 AMD 的 x64 设备，使用[系统内置的 .NET Fra
 <details>
 <summary>可选的终端安装和兼容性检查</summary>
 
-确认信任[安装脚本](https://github.com/HTY679/codex-context-panel/blob/v1.5.0/install.sh)后，执行以下命令。脚本下载 v1.5.0，校验 SHA-256 后打开同一个安装窗口。
+确认信任[安装脚本](https://github.com/HTY679/codex-context-panel/blob/v1.5.1/install.sh)后，执行以下命令。脚本下载 v1.5.1，校验 SHA-256 后打开同一个安装窗口。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/HTY679/codex-context-panel/v1.5.0/install.sh | /bin/bash
+curl -fsSL https://raw.githubusercontent.com/HTY679/codex-context-panel/v1.5.1/install.sh | /bin/bash
 ```
 
 若只想自检，请在解压目录中执行以下命令。它不会安装或注册启动项。
@@ -94,6 +94,8 @@ S="$HOME/.codex/skills/context-panel/scripts"
 ```
 
 启动助手的 `trusted` 为 `true` 表示已获授权，面板的 `state` 为 `attached` 表示当前可见。关闭自启动可执行 `"$S/panelctl" agent disable`。更多操作和故障排查见[使用说明](使用说明.md)。
+
+**首次打开 Codex 时**，如果窗口先于摘要加载，面板会自动等待并重新定位。让本地对话保持在前台，固定右侧「摘要」，下方留出空位即可。无需来回切换应用。手动收起摘要或切换到其他标签时，面板会隐藏。
 
 ## 数据与估算
 
@@ -120,6 +122,8 @@ sh tests/scroll/run.sh
 /usr/bin/python3 -I -B scripts/build_release.py
 /usr/bin/python3 -I -B tests/check_release.py
 ```
+
+在 Mac 上可用 `sh tests/cold_start/run.sh "/path/to/Google Chrome for Testing.app"` 单独测试冷启动。测试使用临时配置和本地页面，覆盖延迟加载、摘要重建与进程更换。运行测试的终端需要辅助功能权限。
 
 打包脚本从 Git 暂存区中选取源码与词表，首次构建会下载并校验固定版本的 CPython 源码与分词器。脚本会在临时目录中编译运行环境，在 `dist/` 下生成 ZIP 与 SHA-256 校验文件。安装测试使用临时用户目录和模拟启动服务，覆盖独立环境、文件与工具排行、升级及回滚。发布新版时请同步更新 `install.sh` 中的版本、校验值和上方命令的版本。
 
